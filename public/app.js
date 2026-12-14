@@ -2171,6 +2171,7 @@ function updateState(s) {
   $('btnStop').disabled = !s.running;
   $('btnRun').disabled = s.running;
   $('btnDry').disabled = s.running;
+  $('btnZero').disabled = s.running;
   updatePager();
 }
 
@@ -3322,7 +3323,18 @@ function bind() {
   };
   $('btnPenUp').onclick = () => api('pen', { down: false }).then((r) => updateState(r.status)).catch((e) => toast(e.message, 'err'));
   $('btnPenDown').onclick = () => api('pen', { down: true }).then((r) => updateState(r.status)).catch((e) => toast(e.message, 'err'));
-  $('btnZero').onclick = () => api('zero', {}).then((r) => { updateState(r.status); toast('已把当前位置设为工作零点', 'ok'); }).catch((e) => toast(e.message, 'err'));
+  $('btnZero').onclick = async () => {
+    if (state.running) return toast('正在书写，请先停止再设零点', 'err');
+    const ok = confirm('把笔当前位置设为工作零点？\n\n请确认：\n1. 笔已抬起，笔尖离开纸面\n2. 机器没有在书写\n\n点「确定」后当前 X/Y/Z 会同时归零');
+    if (!ok) return;
+    try {
+      const r = await api('zero', { confirmPenUp: true });
+      updateState(r.status);
+      toast('已把当前位置设为工作零点', 'ok');
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  };
   $('btnUnlock').onclick = () => api('unlock', {}).then(() => toast('已解锁')).catch((e) => toast(e.message, 'err'));
 
   /* 文本 */
