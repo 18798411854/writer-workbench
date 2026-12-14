@@ -40,7 +40,8 @@ test('普通文字模式返回每行起点', () => {
 });
 
 test('普通文字模式按排版文本计算行起点，行号仍与原文一致', () => {
-  const r = _internal.generate({ ...BASE, text: '甲\n乙', handIndent: true });
+  // 严格导入默认关闭自动缩进；这里显式关闭严格模式，验证旧缩进行为
+  const r = _internal.generate({ ...BASE, text: '甲\n乙', handIndent: true, strictImport: false });
   assert.strictEqual(r.edit.lines.length, 2);
   assert.deepStrictEqual(r.edit.lines.map((x) => x.c), [0, 4]);
   assert.deepStrictEqual(r.edit.lines.map((x) => x.l), [0, 1]);

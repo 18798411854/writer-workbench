@@ -530,6 +530,7 @@ function collectStyle() {
     overrides: { ...state.overrides },
     mode: state.mode || 'free',
     handIndent: $('paraIndentOn').checked,
+    strictImport: $('strictImportOn').checked,
   };
 
   if (state.layoutMode === 'regions') {
@@ -555,6 +556,15 @@ function collectStyle() {
     payload.equipmentSide = state.equipmentSide;
   }
   return payload;
+}
+
+// 严格保留原文时不允许再自动补段首缩进，避免两个开关语义冲突
+function syncStrictImport() {
+  const strict = $('strictImportOn').checked;
+  $('paraIndentOn').disabled = strict;
+  $('paraIndentWrap').title = strict
+    ? '严格保留原文已开启：不会自动补段首缩进；取消「严格保留原文」后可单独开启'
+    : '正文每段自动空两格；已有缩进的段落不会重复';
 }
 
 function syncOverride(key, value, labelId, digits) {
@@ -1685,6 +1695,7 @@ function layoutSnapshot() {
     extraPages: state.extraPages.map((p) => ({ ...p, margins: { ...p.margins } })),
     seed: $('seed').value.trim(),
     handIndent: $('paraIndentOn').checked,
+    strictImport: $('strictImportOn').checked,
     paper: { preset: state.paper.preset, w: state.paper.w, h: state.paper.h },
     fonts: Array.from(state.selected),
     latinFont: state.latinFont || '',
@@ -1762,6 +1773,11 @@ function applyLayoutPreset() {
   if (typeof d.handIndent === 'boolean') {
     $('paraIndentOn').checked = d.handIndent;
     try { localStorage.setItem('wm.handIndent', d.handIndent ? '1' : '0'); } catch (e) { /* 忽略 */ }
+  }
+  if (typeof d.strictImport === 'boolean') {
+    $('strictImportOn').checked = d.strictImport;
+    try { localStorage.setItem('wm.strictImport', d.strictImport ? '1' : '0'); } catch (e) { /* 忽略 */ }
+    syncStrictImport();
   }
 
   if (Array.isArray(d.fonts)) {
@@ -2330,6 +2346,8 @@ async function loadConfig() {
     state.paperScope = 'p1';
     if (c.style.seed) $('seed').value = c.style.seed;
     if (typeof c.style.handIndent === 'boolean') $('paraIndentOn').checked = c.style.handIndent;
+    if (typeof c.style.strictImport === 'boolean') $('strictImportOn').checked = c.style.strictImport;
+    syncStrictImport();
     $('size').dispatchEvent(new Event('input'));
     $('lineSpacing').dispatchEvent(new Event('input'));
     $('width').dispatchEvent(new Event('input'));
@@ -2421,6 +2439,7 @@ async function saveSettings() {
       seed: $('seed').value.trim() || null,
       overrides: { ...state.overrides },
       handIndent: $('paraIndentOn').checked,
+      strictImport: $('strictImportOn').checked,
     },
   };
 
@@ -2658,7 +2677,7 @@ async function convertCurrent() {
   try {
     let report = null;
     if (state.layoutMode === 'doc' && state.docBlocks.length) {
-      const r = await api('convert', { mode: 'doc', blocks: state.docBlocks });
+      const r = await api('convert', { mode: 'doc', blocks: state.docBlocks, strictImport: $('strictImportOn').checked });
       state.docBlocks = (Array.isArray(r.blocks) ? r.blocks : [])
         .map(normalizeDocBlock)
         .filter((b) => b.type === 'table' || b.type === 'figure' || String(b.text || '').trim());
@@ -2668,7 +2687,7 @@ async function convertCurrent() {
       schedulePreview(0);
       report = r.report;
     } else if (state.layoutMode === 'table') {
-      const r = await api('convert', { mode: 'table', table: state.table });
+      const r = await api('convert', { mode: 'table', table: state.table, strictImport: $('strictImportOn').checked });
       state.table = normTableState(r.table);
       saveTableLocal();
       rebuildTableGrid();
@@ -2681,6 +2700,7 @@ async function convertCurrent() {
         mode: 'regions',
         regions: state.regions,
         remainder: state.regionRemainder,
+        strictImport: $('strictImportOn').checked,
       });
       state.regions = (Array.isArray(r.regions) ? r.regions : []).map((rg) => ({
         x: Number(rg.x) || 0,
@@ -2697,7 +2717,7 @@ async function convertCurrent() {
       schedulePreview(0);
       report = r.report;
     } else {
-      const r = await api('convert', { mode: 'text', text: $('text').value });
+      const r = await api('convert', { mode: 'text', text: $('text').value, strictImport: $('strictImportOn').checked });
       $('text').value = String(r.text || '');
       updateCharCount();
       saveDraft(false);
@@ -3362,7 +3382,8 @@ function bind() {
     try {
       const buf = await file.arrayBuffer();
       // 原始字节直传，大文件不再走 base64
-      const resp = await fetch('/api/extract?name=' + encodeURIComponent(file.name), {
+      const strict = $('strictImportOn').checked ? '1' : '0';
+      const resp = await fetch('/api/extract?name=' + encodeURIComponent(file.name) + '&strictImport=' + strict, {
         method: 'POST',
         headers: { 'Content-Type': 'application/octet-stream' },
         body: buf,
@@ -3674,6 +3695,12 @@ function bind() {
     schedulePreview(0);
   };
   $('seed').addEventListener('change', () => schedulePreview(0));
+  $('strictImportOn').addEventListener('change', () => {
+    try { localStorage.setItem('wm.strictImport', $('strictImportOn').checked ? '1' : '0'); } catch (e) { /* 忽略 */ }
+    syncStrictImport();
+    schedulePreview(0);
+  });
+
   $('paraIndentOn').addEventListener('change', () => {
     try { localStorage.setItem('wm.handIndent', $('paraIndentOn').checked ? '1' : '0'); } catch (e) { /* 忽略 */ }
     schedulePreview(0);
@@ -3900,6 +3927,9 @@ function startUpdateWatch() {
     if (sl !== null) $('softLanding').checked = sl === '1';
     const hi = localStorage.getItem('wm.handIndent');
     if (hi !== null) $('paraIndentOn').checked = hi === '1';
+    const si = localStorage.getItem('wm.strictImport');
+    if (si !== null) $('strictImportOn').checked = si === '1';
+    syncStrictImport();
   } catch (e) { /* 忽略 */ }
   applyMode(savedMode, true);
   updateDarkerHint();
