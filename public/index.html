@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>写字机工作台</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">写</div>
+    <div class="brand-text">
+      <h1>写字机工作台</h1>
+      <small>GRBL · 自然手写</small>
+    </div>
+  </div>
+
+  <div class="conn">
+    <span id="statePill" class="pill off">未连接</span>
+    <select id="portSel" title="串口"><option>检测中…</option></select>
+    <button id="btnRefreshPorts" class="icon" title="刷新串口">刷新</button>
+    <button id="btnConnect" class="primary">连接</button>
+    <button id="btnDisconnect" class="ghost" disabled>断开</button>
+    <span id="pos" class="pos">X 0.0 &nbsp; Y 0.0 &nbsp; Z 0.0</span>
+  </div>
+
+  <button id="btnSettings" class="ghost">设置</button>
+</header>
+
+<div id="updateBar" class="update-bar" hidden>
+  <div class="update-copy">
+    <strong id="updateTitle">发现新版本</strong>
+    <span id="updateNotes"></span>
+  </div>
+  <button id="btnUpdateNow" class="mini primary">立即更新</button>
+  <button id="btnUpdateLater" class="mini ghost">稍后</button>
+</div>
+
+<main class="layout">
+
+  <!-- 左：内容 -->
+  <section class="panel editor">
+    <div class="panel-head">
+      <h2>内容</h2>
+      <div class="row">
+        <label class="mini file-btn" title="导入后会自动转换成写字机格式，再按段落、空行与缩进书写">导入
+          <input type="file" id="fileInput" accept=".txt,.md,.docx" hidden>
+        </label>
+        <label class="mini ghost file-btn" title="插入 PNG 线稿图形（仪器示意图等），按线稿真实绘制；照片不承诺效果">插入线稿
+          <input type="file" id="lineartInput" accept="image/png" hidden>
+        </label>
+        <button id="btnConvert" class="mini ghost" title="把当前内容整理成写字机容易书写的格式；导入时已自动执行">转换</button>
+        <button id="btnDraft" class="mini ghost" title="暂存当前文字，下次打开自动恢复">暂存</button>
+        <button id="btnClear" class="mini ghost">清空</button>
+      </div>
+    </div>
+
+    <textarea id="text" spellcheck="false" placeholder="在这里输入要写的文字，或从 Word / TXT 导入。">见字如面。
+
+最近一切都好，只是偶尔想起从前一起走过的路。愿你所求皆如愿，所行化坦途。</textarea>
+
+    <div class="meter">
+      <span id="charCount">0 字</span>
+      <span id="estSize" class="hint"></span>
+      <span id="textHint" class="hint"></span>
+      <span id="convertHint" class="hint"></span>
+    </div>
+  </section>
+
+  <!-- 中：预览 -->
+  <section class="panel preview">
+    <div class="panel-head">
+      <h2>纸面预览</h2>
+      <div class="row">
+        <span class="hint" id="previewMeta">尚未生成</span>
+        <button id="btnEditText" class="mini ghost" title="点击预览里的文字，直接修改这一行">点击改字</button>
+        <button id="btnPickStart" class="mini ghost" title="点击预览里的文字，机器移动到该字并从该字开始写">点击定位</button>
+        <button id="btnOptimize" class="mini" title="自动调整字号、行距和页边距，把内容排进指定页数">AI 优化</button>
+        <button id="btnPreview" class="primary">刷新预览</button>
+      </div>
+    </div>
+
+    <div id="paper" class="paper">
+      <div class="empty">左侧输入文字，点击「刷新预览」</div>
+    </div>
+
+    <div class="pager">
+      <button id="btnPrevPage" class="mini ghost" disabled>上一页</button>
+      <span id="pageLabel" class="hint">第 1 / 1 页</span>
+      <button id="btnNextPage" class="mini ghost" disabled>下一页</button>
+    </div>
+
+    <div id="stats" class="stats"></div>
+  </section>
+
+  <!-- 右：参数 -->
+  <aside class="panel params">
+    <div class="panel-head">
+      <h2>版式</h2>
+      <span class="hint" id="seedLabel">种子 —</span>
+    </div>
+
+    <div class="layoutbox">
+      <div class="row between">
+        <span class="label">排版方式</span>
+        <span class="hint" id="layoutHint">整篇文字</span>
+      </div>
+      <div class="scope-tabs" id="layoutMode">
+        <button type="button" data-layout="text" class="active">文字</button>
+        <button type="button" data-layout="regions">图片分区</button>
+        <button type="button" data-layout="table">表格</button>
+        <button type="button" data-layout="doc" id="layoutDocTab" hidden>文档</button>
+      </div>
+      <div class="row" id="regionBar" hidden>
+        <span class="hint grow" id="regionLabel">已识别 0 个空白区</span>
+        <button id="btnEditRegions" class="mini">编辑图片分区</button>
+        <button id="btnExitRegions" class="mini ghost">退出</button>
+      </div>
+      <div class="row" id="tableBar" hidden>
+        <span class="hint grow" id="tableLabel">表格 0 × 0</span>
+        <button id="btnEditTable" class="mini">编辑表格</button>
+        <button id="btnExitTable" class="mini ghost">退出</button>
+      </div>
+      <div class="row" id="docBar" hidden>
+        <span class="hint grow" id="docLabel">文档</span>
+        <button id="btnEquipment" class="mini" hidden>器材图 0/0</button>
+        <button id="btnEditDoc" class="mini">编辑文档</button>
+        <button id="btnExitDoc" class="mini ghost">退出</button>
+      </div>
+      <label class="check" id="paraIndentWrap" title="正文每段自动空两格；已有缩进的段落不会重复">
+        <input type="checkbox" id="paraIndentOn" checked> 正文段首空两格
+      </label>
+    </div>
+
+    <div class="presetbar">
+      <div class="row between">
+        <span class="label">版式方案</span>
+        <span class="hint">选中即应用</span>
+      </div>
+      <div class="row">
+        <select id="presetSel" class="grow">
+          <option value="">— 选择方案 —</option>
+        </select>
+        <button id="btnPresetDel" class="mini ghost" disabled>删除</button>
+      </div>
+      <div class="row">
+        <input id="presetName" type="text" class="grow" placeholder="给当前版式起个名字，如：A4 实验报告">
+        <button id="btnPresetSave" class="mini">保存</button>
+      </div>
+      <div class="row">
+        <button id="btnPresetExport" class="mini ghost" title="把全部版式方案导出为 JSON 文件，便于备份或换电脑">导出文件</button>
+        <label class="mini ghost file-btn" title="从 JSON 文件导入版式方案，重名时自动保留两份">
+          导入文件
+          <input type="file" id="presetImport" accept=".json,application/json" hidden>
+        </label>
+        <span class="hint grow">备份 / 换机 / 分享</span>
+      </div>
+    </div>
+
+    <div class="modebox">
+      <div class="row between">
+        <span class="label">文稿模式</span>
+        <span class="hint">只调字迹与纸张，字体不变</span>
+      </div>
+      <div class="modes" id="modes">
+        <button data-mode="free" class="active">自由</button>
+        <button data-mode="report">实验报告</button>
+        <button data-mode="application">申请书</button>
+        <button data-mode="letter">书信</button>
+        <button data-mode="note">笔记</button>
+        <button data-mode="card">便签</button>
+      </div>
+    </div>
+
+    <div class="seg" id="profiles">
+      <button data-profile="neat">工整</button>
+      <button data-profile="natural" class="active">自然</button>
+      <button data-profile="casual">随性</button>
+      <button data-profile="messy">潦草</button>
+    </div>
+
+    <div class="fontbox" id="fontBox">
+      <div class="row between">
+        <span class="label">字体（可多选，逐字随机）</span>
+        <div class="row">
+          <label class="mini file-btn" title="支持 .gfont，或 .ttf/.ttc（自动转换）；可多选，也可把文件拖进字体区">导入
+            <input type="file" id="fontInput" accept=".gfont,.ttf,.ttc" multiple hidden>
+          </label>
+          <button id="btnFonts" class="mini ghost">刷新</button>
+        </div>
+      </div>
+      <div id="mixSets" class="mixsets"></div>
+      <div id="fonts" class="fonts"><div class="hint pad">正在扫描字体…</div></div>
+      <div id="fontDrop" class="font-drop">把字体文件拖到这里，可批量导入（.gfont / .ttf / .ttc）</div>
+    </div>
+
+    <div class="paperbox">
+      <div class="row between">
+        <span class="label">纸张与留白</span>
+        <span class="hint" id="paperHint">A4 · 210 × 297 mm</span>
+      </div>
+
+      <div class="scope-tabs" id="paperScope"></div>
+
+      <div id="paperFields">
+        <div id="paperSizeFields">
+          <div class="row">
+            <select id="paperPreset" class="grow">
+              <option value="A4">A4　210 × 297</option>
+              <option value="A5">A5　148 × 210</option>
+              <option value="B5">B5　176 × 250</option>
+              <option value="16K">16 开　185 × 260</option>
+              <option value="Letter">Letter　216 × 279</option>
+              <option value="custom">自定义…</option>
+            </select>
+          </div>
+          <div class="row paper-custom" id="paperCustom" hidden>
+            <input id="paperW" type="number" min="40" max="600" step="1" value="210">
+            <span class="hint">×</span>
+            <input id="paperH" type="number" min="40" max="600" step="1" value="297">
+            <span class="hint">mm</span>
+          </div>
+        </div>
+        <div class="margin-grid">
+          <label><span>上</span><input id="marginTop" type="number" min="0" max="150" step="1" value="2"><i>mm</i></label>
+          <label><span>下</span><input id="marginBottom" type="number" min="0" max="150" step="1" value="2"><i>mm</i></label>
+          <label><span>左</span><input id="marginLeft" type="number" min="0" max="150" step="1" value="2"><i>mm</i></label>
+          <label><span>右</span><input id="marginRight" type="number" min="0" max="150" step="1" value="2"><i>mm</i></label>
+        </div>
+        <div class="row" id="extraPageActions" hidden>
+          <button type="button" id="btnDelPage" class="mini ghost">删除此页设置</button>
+          <span class="hint grow">删除后页序自动重排</span>
+        </div>
+      </div>
+      <div class="hint" id="scopeHint">所有页都用第 1 页设置；点「+ 分页」可为后面几页单独设纸。</div>
+    </div>
+
+    <div class="sliders">
+      <label class="slider">
+        <span>字号 <b id="vSize">6.0</b> mm</span>
+        <input type="range" id="size" min="3" max="12" step="0.2" value="6">
+      </label>
+      <label class="slider">
+        <span>行距 <b id="vLine">1.70</b> 倍</span>
+        <input type="range" id="lineSpacing" min="1.2" max="2.4" step="0.05" value="1.7">
+      </label>
+      <label class="slider">
+        <span>折行宽度 <b id="vWidth">170</b> mm</span>
+        <input type="range" id="width" min="40" max="190" step="5" value="170">
+      </label>
+      <div class="row darker-row">
+        <button id="btnDarker" class="mini" title="每点一次加深一档：加大下笔力度、降低书写速度、减小下笔轻重变化">字迹加深</button>
+        <span class="hint" id="darkerHint">点一次加深一档</span>
+      </div>
+      <div class="seed-row">
+        <span class="label">随机种子</span>
+        <input id="seed" type="text" placeholder="留空 = 按文字生成">
+        <button id="btnDice" class="mini ghost" title="换一个种子">换一个</button>
+      </div>
+
+      <details class="adv">
+        <summary>自然度与速度</summary>
+        <label class="slider">
+          <span>笔画手抖 <b id="vWobble">0.030</b> mm</span>
+          <input type="range" id="wobble" min="0" max="0.15" step="0.002" value="0.03">
+        </label>
+        <label class="slider">
+          <span>单字大小差异 <b id="vCharScale">0.045</b></span>
+          <input type="range" id="charScale" min="0" max="0.22" step="0.005" value="0.045">
+        </label>
+        <label class="slider" title="相邻几个字共享同一段倾斜和伸缩趋势，越大越像一口气写出来的">
+          <span>整体连贯 <b id="vGroup">0.62</b></span>
+          <input type="range" id="groupCohesion" min="0" max="1" step="0.02" value="0.62">
+        </label>
+        <label class="slider" title="转弯处自动减速的比例，越大转折越慢、越有顿挫">
+          <span>转折减速 <b id="vCorner">0.24</b></span>
+          <input type="range" id="cornerSlow" min="0" max="0.6" step="0.02" value="0.24">
+        </label>
+        <label class="slider" title="笔画内与行内的速度起伏，越大越像手腕在呼吸">
+          <span>运笔节奏 <b id="vSpeedWave">0.060</b></span>
+          <input type="range" id="speedWave" min="0" max="0.15" step="0.005" value="0.06">
+        </label>
+        <label class="slider" title="收笔时笔尖逐渐离开纸面的程度，越大收锋越明显">
+          <span>收笔锋芒 <b id="vLiftTaper">0.20</b> mm</span>
+          <input type="range" id="liftTaper" min="0" max="0.5" step="0.01" value="0.2">
+        </label>
+        <label class="slider" title="笔画内笔压变化：起笔略重、收笔略轻，单位毫米">
+          <span>笔压变化 <b id="vZDrift">0.025</b> mm</span>
+          <input type="range" id="zDrift" min="0" max="0.08" step="0.002" value="0.025">
+        </label>
+        <label class="slider" title="每个字之间的间距随机浮动，数值越大越不均匀">
+          <span>字距随机 <b id="vTrackJitter">0.045</b></span>
+          <input type="range" id="trackJitter" min="0" max="0.15" step="0.005" value="0.045">
+        </label>
+        <label class="slider" title="每一行的左右页边留白随机浮动，单位毫米">
+          <span>页边随机 <b id="vEdgeJitter">1.2</b> mm</span>
+          <input type="range" id="edgeJitter" min="0" max="5" step="0.1" value="1.2">
+        </label>
+        <label class="slider" title="每一页的上下页边留白随机浮动，单位毫米">
+          <span>上下留白随机 <b id="vPageMarginJitter">2.2</b> mm</span>
+          <input type="range" id="pageMarginJitter" min="0" max="8" step="0.1" value="2.2">
+        </label>
+        <label class="slider">
+          <span>行距浮动 <b id="vLineJitter">0.09</b></span>
+          <input type="range" id="lineJitter" min="0" max="0.4" step="0.01" value="0.09">
+        </label>
+        <label class="slider">
+          <span>行距呼吸 <b id="vLinePitchWave">0.07</b></span>
+          <input type="range" id="linePitchWave" min="0" max="0.25" step="0.01" value="0.07">
+        </label>
+        <label class="slider">
+          <span>字迹变形 <b id="vCharAspect">0.020</b></span>
+          <input type="range" id="charAspect" min="0" max="0.06" step="0.002" value="0.02">
+        </label>
+        <label class="slider">
+          <span>疲惫感 <b id="vFatigue">0.18</b></span>
+          <input type="range" id="fatigue" min="0" max="1" step="0.02" value="0.18">
+        </label>
+        <label class="slider">
+          <span>书写速度 <b id="vSpeed">2600</b> mm/min</span>
+          <input type="range" id="speed" min="800" max="5000" step="50" value="2600">
+        </label>
+        <label class="slider">
+          <span>下笔加重 <b id="vPress">0.0</b> mm</span>
+          <input type="range" id="penPressure" min="0" max="1" step="0.05" value="0">
+        </label>
+        <label class="slider">
+          <span>下笔轻重变化 <b id="vZJitter">0.12</b> mm</span>
+          <input type="range" id="zJitter" min="0" max="0.5" step="0.01" value="0.12">
+        </label>
+        <label class="check">
+          <input type="checkbox" id="softLanding" checked> 轻放笔（两段下笔，起笔更自然、少墨点）
+        </label>
+        <label class="check">
+          <input type="checkbox" id="flipY" checked> Y 轴镜像（书写方向与预览上下颠倒时勾选，仅影响 G 码）
+        </label>
+        <label class="check">
+          <input type="checkbox" id="chem"> 化学方程式（字母紧凑，元素后的数字自动下标；支持 -&gt; 箭头、^ 上标）
+        </label>
+      </details>
+    </div>
+  </aside>
+</main>
+
+<footer class="dock">
+  <div class="jog">
+    <div class="jog-step">
+      <span class="label">步长</span>
+      <div class="seg tiny" id="stepSeg">
+        <button data-step="0.5">0.5</button>
+        <button data-step="1" class="active">1</button>
+        <button data-step="5">5</button>
+        <button data-step="10">10</button>
+      </div>
+    </div>
+    <div class="jog-pad">
+      <button data-jog="y:-1" title="Y 上">↑</button>
+      <button data-jog="x:-1" title="X 左">←</button>
+      <button data-jog="z:-1" title="Z 减小（笔略微抬起）">Z-</button>
+      <button data-jog="x:1" title="X 右">→</button>
+      <button data-jog="y:1" title="Y 下">↓</button>
+      <button data-jog="z:1" title="Z 增大（笔略微压下）">Z+</button>
+    </div>
+    <div class="jog-actions">
+      <button id="btnPenUp" class="mini">抬笔</button>
+      <button id="btnPenDown" class="mini">落笔</button>
+      <button id="btnZero" class="mini">设零点</button>
+      <button id="btnUnlock" class="mini ghost">解锁</button>
+    </div>
+  </div>
+
+  <div class="runbar">
+    <div class="row run-btns">
+      <button id="btnGen" class="ghost">生成 G-code</button>
+      <button id="btnRun" class="primary">开始书写</button>
+      <button id="btnDry" class="ghost">试运行</button>
+      <button id="btnPause" class="ghost" disabled>暂停</button>
+      <button id="btnStop" class="danger" disabled>停止</button>
+      <a id="downloadLink" class="mini ghost" href="#" hidden>下载</a>
+    </div>
+    <div class="progress-wrap">
+      <div class="bar"><i id="bar"></i></div>
+      <div class="progress-meta">
+        <span id="progressText">就绪</span>
+        <span id="progressTime"></span>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<!-- 预览放大 -->
+<div id="lightbox" class="lightbox" hidden>
+  <div id="lightboxStage" class="lightbox-stage"></div>
+  <div class="lightbox-bar">
+    <span class="hint">滚轮缩放 · 拖动浏览 · 双击复位 · Esc 关闭</span>
+    <button id="btnZoomFit" class="mini ghost">适应屏幕</button>
+    <button id="btnCloseLightbox" class="mini">关闭</button>
+  </div>
+</div>
+
+<!-- 预览改字 -->
+<div id="editTextModal" class="modal" hidden>
+  <div class="modal-card edit-text-card">
+    <div class="panel-head">
+      <h2 id="editTextTitle">修改文字</h2>
+      <button id="btnCloseEditText" class="icon">关闭</button>
+    </div>
+    <div class="modal-body">
+      <p class="hint" id="editTextHint">保存后会写回原文并自动刷新预览</p>
+      <textarea id="editTextInput" class="edit-text-input" rows="2" spellcheck="false"></textarea>
+    </div>
+    <div class="modal-foot">
+      <button id="btnEditTextCancel" class="mini ghost">取消</button>
+      <button id="btnEditTextSave" class="primary">保存并刷新</button>
+    </div>
+  </div>
+</div>
+
+<!-- 设置 -->
+<div id="modal" class="modal" hidden>
+  <div class="modal-card">
+    <div class="panel-head">
+      <h2>设置</h2>
+      <button id="btnCloseModal" class="icon">关闭</button>
+    </div>
+
+    <div class="modal-body">
+      <div class="section-title">机器</div>
+      <div class="grid2">
+        <label class="field"><span>抬笔 Z (mm)</span><input id="cfgPenUp" type="number" step="0.1"></label>
+        <label class="field"><span>落笔 Z (mm)</span><input id="cfgPenDown" type="number" step="0.1"></label>
+        <label class="field"><span>Z 速度 (mm/min)</span><input id="cfgZFeed" type="number" step="500"></label>
+        <label class="field"><span>空走速度 (mm/min)</span><input id="cfgJogFeed" type="number" step="500"></label>
+      </div>
+      <p class="hint" id="fontDirHint"></p>
+    </div>
+
+    <div class="modal-foot">
+      <button id="btnSaveCfg" class="primary">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 表格绘制 -->
+<div id="tableModal" class="modal" hidden>
+  <div class="modal-card wide">
+    <div class="panel-head">
+      <h2>表格绘制</h2>
+      <button id="btnCloseTable" class="icon">关闭</button>
+    </div>
+    <div class="modal-body">
+      <p class="hint">当前为表格模式时，左侧正文不参与排版。表格线与单元格文字会一起写成 G-code。</p>
+      <div class="row table-options">
+        <label class="field inline"><span>行</span><input id="tableRows" type="number" min="1" max="20" value="4"></label>
+        <label class="field inline"><span>列</span><input id="tableCols" type="number" min="1" max="10" value="5"></label>
+        <button id="btnTableSize" class="mini">应用尺寸</button>
+        <label class="check inline"><input id="tableHeader" type="checkbox" checked> 首行为表头</label>
+        <label class="check inline"><input id="tableRepeat" type="checkbox" checked> 跨页重复表头</label>
+      </div>
+      <div class="row table-options">
+        <label class="field inline"><span>表格宽度</span><input id="tableWidth" type="number" min="0" max="600" step="1" placeholder="版心宽"><i class="hint">mm</i></label>
+        <label class="field inline"><span>单元格字号</span><input id="tableFontSize" type="number" min="3" max="14" step="0.2" placeholder="全局字号"><i class="hint">mm</i></label>
+        <span class="hint">宽度留空 = 按版心宽；字号留空 = 用当前字号</span>
+      </div>
+      <div class="row table-options">
+        <label class="mini file-btn">导入 Word 表格
+          <input type="file" id="tableWordInput" accept=".docx,.doc" hidden>
+        </label>
+        <span class="hint">支持 .docx；合并单元格会保留，最多 20 行 × 10 列</span>
+      </div>
+      <div id="tableGrid" class="table-grid"></div>
+      <div class="row table-actions">
+        <button id="btnTableClear" class="mini ghost">清空</button>
+        <span class="hint grow" id="tableHint"></span>
+        <button id="btnTableApply" class="primary">应用并预览</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- AI 优化排版：自动压缩版式，把内容排进目标页数 -->
+<div id="fitModal" class="modal" hidden>
+  <div class="modal-card">
+    <div class="panel-head">
+      <h2>AI 优化排版</h2>
+      <button id="btnCloseFit" class="icon">关闭</button>
+    </div>
+    <div class="modal-body">
+      <p class="hint">自动压缩字号、行距和页边距，让当前内容排进你规定的页数；不会放大字号，也不会改动文字内容。</p>
+      <div class="row">
+        <span class="label">目标页数</span>
+        <input id="fitPages" type="number" min="1" max="99" step="1" value="1">
+        <span class="hint">页</span>
+        <span class="hint grow" id="fitCurrent"></span>
+      </div>
+      <div class="row">
+        <button id="btnFitRun" class="primary">开始优化</button>
+        <span class="hint grow" id="fitStatus"></span>
+      </div>
+      <div id="fitResult" class="fit-result" hidden></div>
+      <div class="row table-actions">
+        <button id="btnFitApply" class="primary" disabled>应用并预览</button>
+        <button id="btnFitCancel" class="mini ghost">取消</button>
+      </div>
+
+      <div class="ai-panel">
+        <div class="row between">
+          <strong>AI 视觉诊断</strong>
+          <span id="aiConfigState" class="hint">未配置</span>
+        </div>
+        <p class="hint">用视觉模型检查缩略图里的重叠、拥挤和留白。应用建议时会以「目标页数」为准自动校准，尽量不改变你设定的页数。只上传最多 4 页低清缩略图，相同参数 10 分钟内重复诊断不重复请求。</p>
+        <div class="ai-fields">
+          <label class="ai-field">
+            <span>接口预设</span>
+            <select id="aiPreset">
+              <option value="openai">OpenAI</option>
+              <option value="bailian">阿里云百炼</option>
+              <option value="ark">火山方舟</option>
+              <option value="custom">自定义</option>
+            </select>
+          </label>
+          <label class="ai-field">
+            <span>模型</span>
+            <input id="aiModel" type="text" placeholder="gpt-4o-mini">
+          </label>
+          <label class="ai-field wide">
+            <span>接口地址（OpenAI 兼容）</span>
+            <input id="aiBaseUrl" type="text" placeholder="https://api.openai.com/v1">
+          </label>
+          <label class="ai-field wide">
+            <span>API Key（只保存在本机）</span>
+            <input id="aiKey" type="password" autocomplete="off" placeholder="已保存则留空">
+          </label>
+        </div>
+        <div class="row">
+          <button id="btnAiSave" class="mini">保存配置</button>
+          <button id="btnAiDiagnose" class="mini primary">AI 视觉诊断</button>
+          <span id="aiStatus" class="hint grow"></span>
+        </div>
+        <div id="aiResult" class="fit-result" hidden></div>
+        <div class="row table-actions" id="aiActions" hidden>
+          <button id="btnAiApply" class="primary" disabled>应用 AI 建议并保持页数</button>
+          <button id="btnAiClear" class="mini ghost">清除</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 文档内容（Word 导入后：正文段落 + 表格） -->
+<div id="docModal" class="modal" hidden>
+  <div class="modal-card wide">
+    <div class="panel-head">
+      <h2>文档内容</h2>
+      <button id="btnCloseDoc" class="icon">关闭</button>
+    </div>
+    <div class="modal-body">
+      <p class="hint">按导入顺序排列：正文与表格会依次写在纸上。表格可以单独修改。</p>
+      <p class="hint" id="docConvertHint" hidden></p>
+      <div id="docList" class="doc-list"></div>
+      <div class="row table-actions">
+        <span class="hint grow" id="docHint"></span>
+        <button id="btnDocApply" class="primary">应用并预览</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 实验器材图 -->
+<div id="equipmentModal" class="modal" hidden>
+  <div class="modal-card equipment-card">
+    <div class="panel-head">
+      <h2>实验器材图</h2>
+      <button id="btnCloseEquipment" class="icon">关闭</button>
+    </div>
+    <div class="modal-body">
+      <p class="hint">按导入文档自动识别。勾选的器材会画在正文旁边或文末，每件下面写名称；本页放不下会自动换页。</p>
+      <div class="row equipment-layout">
+        <span class="label">排版</span>
+        <select id="equipmentSideSel">
+          <option value="side">左侧文字 · 右侧器材图</option>
+          <option value="bottom">器材统一排在文末</option>
+        </select>
+      </div>
+      <div id="equipmentList" class="equipment-list"></div>
+      <div class="row table-actions">
+        <span class="hint grow" id="equipmentHint"></span>
+        <button id="btnEquipmentAll" class="mini ghost">全选</button>
+        <button id="btnEquipmentNone" class="mini ghost">全不选</button>
+        <button id="btnEquipmentRedetect" class="mini">重新识别</button>
+        <button id="btnEquipmentApply" class="primary">应用并预览</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 图片分区 -->
+<div id="imageModal" class="modal" hidden>
+  <div class="modal-card wide image-card">
+    <div class="panel-head">
+      <h2>图片分区</h2>
+      <div class="row">
+        <label class="mini file-btn">选择图片
+          <input type="file" id="regionImageInput" accept="image/*" hidden>
+        </label>
+        <button id="btnCloseImage" class="icon">关闭</button>
+      </div>
+    </div>
+    <div class="modal-body image-body">
+      <div class="image-left">
+        <div id="imageStage" class="image-stage">
+          <div class="empty" id="imageEmpty">选择一张纸张照片或扫描图。<br>只识别空白书写区，不识别表格结构。</div>
+          <canvas id="imageCanvas" hidden></canvas>
+          <div id="cropBox" class="crop-box" hidden>
+            <span class="crop-handle" data-handle="nw"></span>
+            <span class="crop-handle" data-handle="ne"></span>
+            <span class="crop-handle" data-handle="sw"></span>
+            <span class="crop-handle" data-handle="se"></span>
+          </div>
+        </div>
+        <div class="image-tools">
+          <div class="row between">
+            <span class="hint" id="regionPaperHint"></span>
+            <span class="hint" id="cropHint">拖动裁剪框，框住纸张范围</span>
+          </div>
+          <label class="slider">
+            <span>最小空白高度 <b id="vRegionMin">6</b> mm</span>
+            <input id="regionMinH" type="range" min="4" max="20" step="1" value="6">
+          </label>
+          <label class="slider">
+            <span>识别灵敏度 <b id="vRegionSens">0.6</b>%</span>
+            <input id="regionSens" type="range" min="0.2" max="3" step="0.1" value="0.6">
+          </label>
+          <div class="row">
+            <button id="btnDetect" class="primary" disabled>识别空白区</button>
+            <button id="btnFill" class="ghost" disabled>自动填入正文</button>
+          </div>
+        </div>
+      </div>
+      <div class="image-right">
+        <div class="row between">
+          <span class="label">识别出的空白区</span>
+          <span class="hint" id="regionCount">0 个</span>
+        </div>
+        <div id="regionList" class="region-list">
+          <div class="hint pad">还没有识别结果</div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <span class="hint grow" id="regionFillHint"></span>
+      <button id="btnRegionApply" class="primary" disabled>应用</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script src="imaging.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

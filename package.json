@@ -1,0 +1,72 @@
+{
+  "name": "writing-machine-workbench",
+  "version": "1.9.4",
+  "private": true,
+  "description": "写字机工作台：仿奎享雕刻的排版与书写控制，导入 Word 保持原段落格式",
+  "main": "electron/main.js",
+  "author": "local",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/",
+    "app": "electron .",
+    "vendor": "node scripts/prepare-vendor.js",
+    "pack": "node scripts/prepare-vendor.js && electron-builder --win --dir",
+    "dist": "node scripts/prepare-vendor.js && electron-builder --win --publish never"
+  },
+  "dependencies": {
+    "serialport": "^13.0.0"
+  },
+  "devDependencies": {
+    "electron": "^45.2.3",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.local.writerworkbench",
+    "productName": "写字机工作台",
+    "directories": {
+      "output": "dist"
+    },
+    "electronDist": "node_modules/electron/dist",
+    "npmRebuild": false,
+    "files": [
+      "electron/**/*",
+      "lib/**/*",
+      "public/**/*",
+      "vendor/**/*",
+      "fonts/**/*",
+      "server.js",
+      "package.json",
+      "!data/**",
+      "!out/**",
+      "!scripts/**",
+      "!dist/**"
+    ],
+    "asar": true,
+    "asarUnpack": [
+      "node_modules/@serialport/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "写字机工作台-${version}-安装包.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "写字机工作台",
+      "installerLanguages": [
+        "zh_CN"
+      ],
+      "language": "2052"
+    }
+  }
+}
