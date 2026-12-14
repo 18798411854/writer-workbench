@@ -41,6 +41,7 @@ const { sendJson, readBody, readRaw, serveFile } = require('./lib/http');
 const { createLayoutParams } = require('./lib/layout-params');
 const { createLayoutService } = require('./lib/layout-service');
 const { createRouter } = require('./lib/routes');
+const { isInside } = require('./lib/path-safety');
 
 const layoutParams = createLayoutParams({ hw, getConfig: () => config, sanitizeStyle });
 const { num, normMarginSet, normPageProfiles, buildStyle, buildOpt, applyStyleParams, pickSeed, tidySpaces, tidyBlock, tidyBlocks } = layoutParams;
@@ -397,7 +398,7 @@ const server = http.createServer(async (req, res) => {
   // 静态文件
   let rel = url.pathname === '/' ? '/index.html' : url.pathname;
   const file = path.join(PUBLIC_DIR, path.normalize(rel).replace(/^([/\\])+/, ''));
-  if (!path.resolve(file).startsWith(path.resolve(PUBLIC_DIR))) {
+  if (!isInside(PUBLIC_DIR, file)) {
     return sendJson(res, 403, { error: 'forbidden' });
   }
   serveFile(res, file);

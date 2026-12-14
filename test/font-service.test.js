@@ -15,15 +15,18 @@ function setup() {
   fs.writeFileSync(path.join(fontsDir, 'readme.txt'), 'not a font');
 
   let loads = 0;
+  const root = path.join(dir, 'app');
+  fs.mkdirSync(path.join(root, 'fonts'), { recursive: true });
+  const installDir = path.join(root, 'fonts');
   const svc = createFontService({
     dataDir: dir,
-    root: dir,
+    root,
     hw: {
       FONT_DIR: path.join(dir, 'hw-fonts'),
       loadFont(f) { loads++; return { file: f, loads }; },
     },
   });
-  return { dir, fontsDir, svc, loads: () => loads };
+  return { dir, fontsDir, installDir, svc, loads: () => loads };
 }
 
 test('扫描只收集 .gfont 并按名称排序', () => {
@@ -81,4 +84,15 @@ test('删除保护：只允许字体目录内的 .gfont', () => {
   assert.strictEqual(svc.deletable(path.join(fontsDir, 'a-hand.gfont')), true);
   assert.strictEqual(svc.deletable(path.join(fontsDir, 'readme.txt')), false);
   assert.strictEqual(svc.deletable(path.join(dir, 'outside.gfont')), false);
+});
+
+test('删除保护：拒绝 traversal 与同名前缀兄弟目录', () => {
+  const { svc, fontsDir, dir } = setup();
+  assert.strictEqual(svc.deletable(path.join(fontsDir, '..', 'outside.gfont')), false);
+  assert.strictEqual(svc.deletable(path.join(dir, 'fonts-evil', 'x.gfont')), false);
+});
+
+test('删除保护：安装目录字体只读', () => {
+  const { svc, installDir } = setup();
+  assert.strictEqual(svc.deletable(path.join(installDir, '标准字体.gfont')), false);
 });
