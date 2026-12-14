@@ -36,7 +36,10 @@ test('抬笔完成后再空走，避免笔尖拖动纸面', () => {
   const pairs = [];
   for (let i = 1; i < lines.length; i++) {
     const m = lines[i - 1].match(/^G1 Z([-+\d.]+)/);
-    if (m && /^G0 X[-+\d.]+ Y[-+\d.]+$/.test(lines[i])) {
+    if (!m) continue;
+    // 抬笔到位后先有 G4 停留，再空走；G4 可关闭，所以这里两种顺序都接受
+    const next = /^G4 /.test(lines[i]) ? i + 1 : i;
+    if (/^G0 X[-+\d.]+ Y[-+\d.]+$/.test(lines[next])) {
       pairs.push(Number(m[1]));
     }
   }

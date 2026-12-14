@@ -108,6 +108,8 @@ const DEFAULTS = {
     zFeed: 10000,
     jogFeed: 4000,
     window: 3,
+    dwellDown: 0.08,
+    dwellUp: 0.05,
   },
   style: {
     profile: 'natural',
@@ -193,6 +195,8 @@ function applyMachineCfg() {
   grbl.cfg.zFeed = Number(config.machine.zFeed);
   grbl.cfg.jogFeed = Number(config.machine.jogFeed);
   grbl.cfg.window = Math.max(1, Math.min(5, Number(config.machine.window) || 3));
+  grbl.cfg.dwellDown = Math.max(0, Math.min(1, Number(config.machine.dwellDown)));
+  grbl.cfg.dwellUp = Math.max(0, Math.min(1, Number(config.machine.dwellUp)));
 }
 
 /* ------------------------------------------------------------------ */

@@ -4058,9 +4058,17 @@ function bboxOf(strokes) {
 function toGcode(strokes, opt, meta) {
   const L = [];
   const { penUp, penDown, zFeed, travel } = opt;
-  // 抬/落笔后停留（秒）。部分固件对 G4 支持不好，默认关闭
-  const dwellUp = opt.dwellUp === undefined ? 0 : Number(opt.dwellUp);
-  const dwellDown = opt.dwellDown === undefined ? 0 : Number(opt.dwellDown);
+  // 抬/落笔后停留（秒，GRBL 的 G4 P 单位为秒）。这是硬约束：
+  // 落笔后先等墨触纸，抬笔后先等笔尖离纸，再开始后续 Z/XY 动作。
+  // 默认 0.05 / 0.08：4mm 的 Z 行程按 zFeed=10000 约 0.024s，停留取其 2~3 倍；
+  // 可由 opt.dwellDown / opt.dwellUp 覆盖，设 0 关闭。
+  // 注意：部分固件对 G4 支持不佳，需真机复核。
+  const dwellSec = (v, dflt) => {
+    const n = Number(v === undefined ? dflt : v);
+    return Number.isFinite(n) ? clamp(n, 0, 1) : dflt;
+  };
+  const dwellUp = dwellSec(opt.dwellUp, 0.05);
+  const dwellDown = dwellSec(opt.dwellDown, 0.08);
   // 轻放笔：先快速降到接近纸面，再慢速压到目标深度，避免"砸"出墨点
   const softLanding = opt.softLanding === true;
   const softFeed = Math.min(zFeed, 2000);
@@ -4254,6 +4262,7 @@ function toGcode(strokes, opt, meta) {
       pushXY(`G0 X${n3(gx(figStart[0]))} Y${n3(gy(figStart[1]))}`, figStart[0], figStart[1]);
       L.push(`G1 Z${n3(s.z)} F${n3(zFeed)}`);
       prevZ = s.z;
+      if (dwellDown > 0) L.push(`G4 P${n3(dwellDown)}`);
       const figFeed = Number(s.feed) > 0 ? Number(s.feed) : 900;
       for (let i = 1; i < s.pts.length; i++) {
         const p = s.pts[i];
@@ -4262,6 +4271,7 @@ function toGcode(strokes, opt, meta) {
       }
       L.push(`G1 Z${n3(penUp)} F${n3(zFeed * penUpFast)}`);
       prevZ = penUp;
+      if (dwellUp > 0) L.push(`G4 P${n3(dwellUp)}`);
       lastX = figEnd[0];
       lastY = figEnd[1];
       strokeNo++;
