@@ -94,10 +94,10 @@ test('ok 计数：半包不跳行，收齐 ok 才放行下一条', async () => {
   assert.strictEqual(g.inflight, 3);
 });
 
-test('连续 error：重发 3 次后中止并写 0x18 软复位', async () => {
+test('连续第 3 次 error 立即中止并写 0x18 软复位', async () => {
   const { g, fake } = await connected();
   g.run(['L1', 'L2', 'L3', 'L4']);
-  for (let i = 1; i <= 3; i++) {
+  for (let i = 1; i <= 2; i++) {
     fake.feed('error:1\n');
     assert.strictEqual(g.running, true, `第 ${i} 次 error 后应仍在运行`);
     assert.strictEqual(g.retries, i);
