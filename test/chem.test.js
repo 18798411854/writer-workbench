@@ -167,3 +167,52 @@ test('文档模式默认也会排化学式', () => {
   const off = _internal.generate({ ...BASE, layoutMode: 'doc', blocks, autoFormula: false });
   assert.notStrictEqual(sha(on), sha(off), '文档模式应默认启用化学式排版');
 });
+
+/*
+  科学计数法：正文里写成 1.54×10-3、3.71×10 -5 时，指数要补成上标。
+  补出来的 ^ 只是标记，charId 仍按原文计数：
+  1.54×10-3 里下标 6 是 10 的 0，7 是负号，8 是指数，且不能多出第 9 个字。
+*/
+test('科学计数法裸写的指数排成上标', () => {
+  const box = charBoxes('1.54×10-3');
+  const zero = box.get(6);
+  const sign = box.get(7);
+  const exp = box.get(8);
+  assert.ok(zero && sign && exp, '10、负号、指数都要写出来');
+  assert.ok(!box.has(9), '补出来的 ^ 只是标记，不能多写一个字');
+  assert.ok(exp.maxY < zero.maxY - 1.0, `指数应抬到上标位置（0 底 ${zero.maxY.toFixed(1)}，3 底 ${exp.maxY.toFixed(1)}）`);
+  assert.ok(sign.maxY < zero.maxY - 1.0, '指数负号也应抬到上标位置');
+});
+
+test('指数与 10 之间有空格时同样排成上标', () => {
+  const box = charBoxes('3.71×10 -5');
+  const zero = box.get(6);
+  const exp = box.get(9);
+  assert.ok(zero && exp, '10 和指数都要写出来');
+  assert.ok(!box.has(10), '补出来的 ^ 不能写出来');
+  assert.ok(exp.maxY < zero.maxY - 1.0, '带空格的写法也要把指数抬到上标位置');
+});
+
+test('关闭公式识别后不补 ^，指数留在基线', () => {
+  const box = charBoxes('1.54×10-3', false);
+  const zero = box.get(6);
+  const exp = box.get(8);
+  assert.ok(zero && exp, '10 和指数都要写出来');
+  assert.ok(!box.has(9), '关掉公式识别时不能多写一个 ^');
+  assert.ok(exp.maxY > zero.maxY - 1.0, '关掉公式识别后指数应与数字同底');
+});
+
+test('指数后紧跟单位时补空格：指数抬起、单位留在基线', () => {
+  const box = charBoxes('2×10-3mol');
+  const zero = box.get(3);
+  const exp = box.get(5);
+  const unit = box.get(6); // m
+  assert.ok(zero && exp && unit, '10、指数、单位都要写出来');
+  assert.ok(!box.has(9), '补出来的 ^ 和空格不能多写一个字');
+  assert.ok(exp.maxY < zero.maxY - 1.0, '指数要抬到上标位置');
+  assert.ok(unit.maxY > zero.maxY - 1.0, '单位 mol 要留在基线，不能被一起抬成上标');
+});
+
+test('没有乘号的区间数字不能当成指数', () => {
+  assert.ok(!charBoxes('取10-20 mL').has(9), '10-20 这类区间数字保持原样');
+});

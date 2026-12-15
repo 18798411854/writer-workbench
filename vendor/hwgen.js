@@ -1647,18 +1647,58 @@ const SUP_MAP = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵'
 // Unicode 下标数字（MnO₄、H₂O）：直接还原成普通数字，
 // 否则公式片段识别不到，₄ 会按普通字画出来、后面的 ^ 也会变成纸上的一个尖角
 const SUB_MAP = { '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4', '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9', '₊': '+', '₋': '-', '₌': '=' };
-function normalizeMathText(text) {
-  // 从 Word/网页粘过来的式子常把减号写成 U+2212（−），全角输入法还会给出 － ＋。
-  // 不统一成 ASCII 的话：电荷识别匹配不上、字库里查不到字形，
-  // 负号就会按普通字符画在字腰上，SO42− 的 2 也不会排成上标
-  const ascii = text
-    .replace(/[−–－]/g, '-')
-    .replace(/＋/g, '+');
-  // 连续的上标要并成一个 ^：Fe³⁺ → Fe^3+，否则会变成 Fe^3^+，
-  // 第二个 ^ 落在公式片段之外，被当成普通字符画到纸上
-  return ascii
-    .replace(/[₀₁₂₃₄₅₆₇₈₉₊₋₌]+/g, (run) => Array.from(run).map((ch) => SUB_MAP[ch]).join(''))
-    .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼]+/g, (run) => '^' + Array.from(run).map((ch) => SUP_MAP[ch]).join(''));
+// 科学计数法：乘号 + 10 + 正负号 + 数字（1.54×10-3、3.71×10 -5、×10-3mol）
+const SCI_HEAD = /^[×✕✖xX*＊·][ \t]*10[ \t]*[-+][ \t]*\d+/;
+
+/*
+  把正文整理成公式排版能认的写法，同时记下每个整理后的字符对应原文的第几个字（origin）：
+    - 减号统一成 ASCII（−、–、－ → -，＋ → +），否则电荷/指数识别不上
+    - Unicode 下标还原成普通数字；Unicode 上标并成一个 ^（Fe³⁺ → Fe^3+）
+    - 科学计数法补 ^（1.54×10-3 → 1.54×10^-3）
+  整理会多出 ^、少掉空格，排完必须按 origin 把 charId 换回原文下标，
+  否则文档/表格按 charId 切页会漏字，预览点击定位也会错位。
+*/
+function normalizeMathText(text, opt) {
+  const src = Array.from(String(text == null ? '' : text).replace(/\r\n?/g, '\n'));
+  const out = [];
+  const origin = [];
+  const sci = !(opt && opt.autoFormula === false);
+  const sign = (c) => (c === '−' || c === '–' || c === '－' ? '-' : c === '＋' ? '+' : c);
+
+  for (let i = 0; i < src.length; ) {
+    const ch = src[i];
+    if (sci && /[×✕✖xX*＊·]/.test(ch)) {
+      const seg = src.slice(i).map(sign);
+      const m = SCI_HEAD.exec(seg.join(''));
+      if (m) {
+        const len = Array.from(m[0]).length;
+        let k = 0;
+        out.push(seg[k]); origin.push(i + k); k++; // 乘号
+        while (k < len && /[ \t]/.test(seg[k])) { out.push(seg[k]); origin.push(i + k); k++; }
+        out.push('1'); origin.push(i + k); k++;
+        out.push('0'); origin.push(i + k); k++;
+        while (k < len && /[ \t]/.test(seg[k])) k++; // 10 与符号之间的空格丢掉
+        out.push('^'); origin.push(i + k); // 补出来的 ^
+        out.push(seg[k]); origin.push(i + k); k++; // 指数符号
+        while (k < len && /[ \t]/.test(seg[k])) k++;
+        while (k < len && /[0-9]/.test(seg[k])) { out.push(seg[k]); origin.push(i + k); k++; }
+        // 指数后紧跟单位（×10-3mol）时补一个空格：上标只吃到指数数字，
+        // 单位留在基线，不会被一起抬成上标
+        const after = src[i + len];
+        if (after && /[A-Za-z]/.test(after)) { out.push(' '); origin.push(i + len); }
+        i += len;
+        continue;
+      }
+    }
+    if (SUB_MAP[ch] !== undefined) { out.push(SUB_MAP[ch]); origin.push(i); i++; continue; }
+    if (SUP_MAP[ch] !== undefined) {
+      out.push('^'); origin.push(i);
+      while (i < src.length && SUP_MAP[src[i]] !== undefined) { out.push(SUP_MAP[src[i]]); origin.push(i); i++; }
+      continue;
+    }
+    out.push(sign(ch)); origin.push(i); i++;
+  }
+  return { text: out.join(''), origin };
 }
 
 /*
@@ -2397,9 +2437,23 @@ function unitBreakMap(chars) {
 }
 
 function layout(text, fonts, st, rng, opt) {
-  // ² ³ ¹ 这类 Unicode 上标先转成 ^n，交给公式排版统一处理
-  text = normalizeMathText(String(text));
-  if (opt.chem) return layoutChem(text, fonts, st, rng, opt);
+  // ² ³ ¹ 这类 Unicode 上标、×10-3 这类科学计数法先转成 ^n 写法，交给公式排版统一处理；
+  // 整理会多出 ^、少掉空格，排完按 origin 把 charId 换回原文下标，
+  // 文档/表格按 charId 切页才不会漏字，预览点击定位也不会错位
+  const norm = normalizeMathText(String(text), opt);
+  const origin = norm.origin;
+  const remapCharIds = (list) => {
+    for (const s of list) {
+      const id = Number(s.charId);
+      if (Number.isFinite(id) && id >= 0 && id < origin.length) s.charId = origin[id];
+    }
+  };
+  text = norm.text;
+  if (opt.chem) {
+    const r = layoutChem(text, fonts, st, rng, opt);
+    remapCharIds(r.strokes);
+    return r;
+  }
   const strokes = [];
   const missing = new Map();
   const chars = Array.from(text.replace(/\r\n?/g, '\n'));
@@ -4029,6 +4083,7 @@ function layout(text, fonts, st, rng, opt) {
       - (st.endTrackTight || 0) * Math.pow(lineProg(), 2) - docTight);
   }
 
+  remapCharIds(strokes);
   return { strokes, missing, topShift: docTop };
 }
 
