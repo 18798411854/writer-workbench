@@ -1619,25 +1619,46 @@ const isSciToken = (tok, prevCh) => {
   return !!numUnit && UNIT_TOKENS.has(numUnit[1]);
 };
 
-// √ 的顶横要盖住后面的内容：括号组算到匹配的右括号，否则算一串数字/字母。
-// 返回估算的内容宽度（单位 em），供绘制时延长顶横
+// √ 的顶横要盖住后面的内容：括号组（圆括号、方括号）算到匹配的右括号，否则算一串数字/字母。
+// 返回估算的内容宽度（单位 em），供绘制时延长顶横。
+// 宽度按正文实际推进校准：数字约 1.05em、字母约 1.0em、运算符约 0.9em、空格 0.30em，
+// ^ / _ 后的上标数字按 0.45em；按 0.40em/字估算会让顶横只盖住被开方数的一半
 function sqrtCoverWidth(chars, start) {
-  const W = { '(': 0.36, ')': 0.36, '.': 0.18, '+': 0.55, '-': 0.55, ' ': 0.30 };
+  const open = chars[start];
+  const close = open === '(' ? ')' : open === '[' ? ']' : '';
   let w = 0;
-  if (chars[start] === '(') {
-    let depth = 0;
-    for (let i = start; i < chars.length; i++) {
-      const c = chars[i];
-      w += W[c] !== undefined ? W[c] : 0.40;
-      if (c === '(') depth++;
-      else if (c === ')') { depth--; if (!depth) break; }
+  let depth = 0;
+  let sup = false;
+  const limit = close ? chars.length : Math.min(chars.length, start + 24);
+  for (let i = start; i < limit; i++) {
+    const c = chars[i];
+    if (c === '^' || c === '_') { sup = true; continue; }
+    if (!close) {
+      if (c === ' ' || c === '\t' || c === '\u3000') break;
+      if (i > start && '=<>+×÷→←⇌≈-'.includes(c)) break;
     }
-    return w;
-  }
-  const re = /[0-9A-Za-z.πθ]/;
-  while (start < chars.length && re.test(chars[start])) {
-    w += W[chars[start]] !== undefined ? W[chars[start]] : 0.40;
-    start++;
+    if (sup) {
+      w += /[0-9]/.test(c) ? 0.45 : 0.38;
+      if (!/[0-9.]/.test(c)) sup = false;
+    } else if (c === ' ' || c === '\t' || c === '\u3000') {
+      w += 0.30;
+    } else if (/[0-9]/.test(c)) {
+      w += 1.05;
+    } else if (/[A-Za-z]/.test(c)) {
+      w += 1.0;
+    } else if (c === '∑') {
+      w += 0.82;
+    } else if (c === 'Δ' || c === '△') {
+      w += 0.72;
+    } else if (c === '(' || c === ')' || c === '[' || c === ']') {
+      w += 1.0;
+    } else {
+      w += 0.9;
+    }
+    if (close) {
+      if (c === open) depth++;
+      else if (c === close) { depth--; if (!depth) break; }
+    }
   }
   return w;
 }
@@ -2357,9 +2378,10 @@ function findFormulaSpans(chars) {
     if (spans.some((sp) => cs0 < sp.end && ce0 > sp.start)) continue;
     const isSup = mark === '^';
     let r = i + 1;
-    // 上标可以是负指数（^-pH、^-1），下标只跟数字/字母/希腊字母
+    // 上标可以是负指数（^-pH、^-1）、小数指数（^-3.20），下标只跟数字/字母/希腊字母。
+    // 小数点后面必须还是数字才算进指数，避免把句号吞进公式
     while (r < text.length && (isSup
-      ? /[\d+\-A-Za-z\u0370-\u03ff]/.test(text[r])
+      ? (/[\d+\-A-Za-z\u0370-\u03ff]/.test(text[r]) || (text[r] === '.' && /\d/.test(text[r + 1] || '')))
       : /[\dA-Za-z\u0370-\u03ff]/.test(text[r]))) r++;
     if (r === i + 1) continue;
     let l = i;
@@ -2853,7 +2875,18 @@ function layout(text, fonts, st, rng, opt) {
       // 小数点要落在基线上，不能被当成结晶水点画到字腰；
       // 和前后数字都留出一点空隙，否则会和 0 粘成一块、读成 001
       // 小数点比句号小得多：半径压到 0.02 em，落笔后只留一个正常大小的点
-      if (ch === '.') { dot(0.05, size * 0.02, 0.17, 0.34); prevFormula = false; continue; }
+      if (ch === '.') {
+        if (sup) {
+          // 指数里的小数点（10^-3.20）：画在上标数字底部，后面的数字继续上标
+          dot(CHEM_SUP + 0.02, size * 0.02, 0.17, 0.26);
+          sup = /[0-9]/.test(chars[j + 1] || '');
+        } else {
+          dot(0.05, size * 0.02, 0.17, 0.34);
+          sup = false;
+        }
+        prevFormula = false;
+        continue;
+      }
       if (ch === '-' && chars[j + 1] === '>') { arrow('one'); j++; prevFormula = false; sup = false; continue; }
       if (ch === '<' && chars[j + 1] === '=' && chars[j + 2] === '>') { arrow('eq'); j += 2; prevFormula = false; sup = false; continue; }
       if (ch === '→') { arrow('one'); prevFormula = false; sup = false; continue; }
@@ -2884,9 +2917,12 @@ function layout(text, fonts, st, rng, opt) {
         // √ 顶横：精确模拟后面字符的推进宽度，刚好盖住被开方数，不再多出一截
         let barEnd = 0, barY = 0;
         if (ch === '√') {
-          barEnd = sym.w + 0.04 + measureAfter(j) + 0.02;
-          barY = chars[j + 1] === '(' ? 0.78 : 0.56;
+          barEnd = sym.w + 0.04 + measureAfter(j) + 0.08;
+          barY = chars[j + 1] === '(' || chars[j + 1] === '[' ? 0.78 : 0.56;
         }
+        // 手绘符号也逐次轻微变化：同一行里出现两次 ∑、× 时略有不同，不再像尺子画出来的。
+        // 同一个符号的各笔画共用一个随机量，保持结构；√ 的顶横要保持水平盖住被开方数，不参与
+        const symVar = (draw && ch !== '√' && !sup && !sub) ? formulaVariant(rng, size * 0.75) : null;
         for (const unitStroke of sym.strokes) {
           const pts = unitStroke.map(([ux, uy], k) => {
             let x = ux * mul, y = uy * mul;
@@ -2897,6 +2933,7 @@ function layout(text, fonts, st, rng, opt) {
             return [cx + x * size, baseY + shift - y * size];
           });
           const th = thin(pts, opt.minStep);
+          if (symVar && th.length >= 2) variantPoints(th, symVar, cx + size * 0.32 * mul, baseY + shift - size * 0.30 * mul);
           if (th.length >= 2 && strokeLength(th) >= opt.minStroke) put(th);
         }
         cx += size * (sym.w + 0.04) * mul;
@@ -2919,8 +2956,9 @@ function layout(text, fonts, st, rng, opt) {
         if (sup && !isotope) {
           glyph(ch, 0.58, -size * CHEM_SUP);
           prevFormula = false;
-          // ^-pH 这种多字母指数要一直抬着，不能只抬第一个字母
-          sup = /[0-9A-Za-z\u0370-\u03ff]/.test(chars[j + 1] || '');
+          // ^-pH 这种多字母指数要一直抬着，不能只抬第一个字母；带小数的指数（^x.5）同样
+          sup = /[0-9A-Za-z\u0370-\u03ff]/.test(chars[j + 1] || '')
+            || (chars[j + 1] === '.' && /[0-9]/.test(chars[j + 2] || ''));
           continue;
         }
         glyph(ch, 1, 0);
@@ -2959,8 +2997,9 @@ function layout(text, fonts, st, rng, opt) {
           // 上标紧跟在下标数字后面时拉开一点，4 和 2 不要挤在一起
           if (/[0-9]/.test(chars[j - 1] || '')) cx += size * 0.05;
           glyph(ch, 0.58, -size * CHEM_SUP);
-          // 多位指数（^14、^-3）要继续抬着，最后一位之后才落回基线
-          sup = /[0-9]/.test(chars[j + 1] || '');
+          // 多位指数（^14、^-3）和小数指数（^-3.20）要继续抬着，最后一位之后才落回基线
+          sup = /[0-9]/.test(chars[j + 1] || '')
+            || (chars[j + 1] === '.' && /[0-9]/.test(chars[j + 2] || ''));
           continue;
         }
         if (prevFormula) glyph(ch, 0.62, size * CHEM_SUB);
@@ -2979,7 +3018,8 @@ function layout(text, fonts, st, rng, opt) {
           cx += len + size * 0.10;
           prevFormula = false;
           // ^-pH 这种负指数后面还跟着字母，上标状态要保留到指数结束
-          sup = /[0-9A-Za-z\u0370-\u03ff]/.test(chars[j + 1] || '');
+          sup = /[0-9A-Za-z\u0370-\u03ff]/.test(chars[j + 1] || '')
+            || (chars[j + 1] === '.' && /[0-9]/.test(chars[j + 2] || ''));
           continue;
         }
         if (isChargeSign(j)) { glyph(ch, 0.58, -size * CHEM_SUP_SIGN); prevFormula = false; sup = false; continue; }
@@ -3704,9 +3744,12 @@ function layout(text, fonts, st, rng, opt) {
       // √ 顶横按后面内容延长并调整高度，刚好盖在内容上方而不是悬空
       let barEnd = 0, barY = 0;
       if (ch === '√') {
-        barEnd = sym.w + sqrtCoverWidth(chars, i + 1) + 0.02;
-        barY = chars[i + 1] === '(' ? 0.78 : 0.56;
+        barEnd = sym.w + sqrtCoverWidth(chars, i + 1) + 0.12;
+        barY = chars[i + 1] === '(' || chars[i + 1] === '[' ? 0.78 : 0.56;
       }
+      // 手绘符号也逐次轻微变化（同公式路径）：∑、× 等每次出现的倾斜和大小略有不同，各笔画共用同一个随机量。
+      // √ 的顶横要保持水平盖住被开方数，不参与随机旋转
+      const symVar = ch === '√' ? null : formulaVariant(rng, size * 0.75);
       for (const unitStroke of sym.strokes) {
         const raw = unitStroke.map(([ux, uy], k) => {
           let x = ux, y = uy;
@@ -3717,6 +3760,7 @@ function layout(text, fonts, st, rng, opt) {
           return [bx + x * size, base - y * size];
         });
         const out = thin(raw, opt.minStep);
+        if (symVar && out.length >= 2) variantPoints(out, symVar, bx + size * 0.32, base - size * 0.30);
         if (out.length < 2 || strokeLength(out) < opt.minStroke) continue;
         strokes.push({
           pts: out,

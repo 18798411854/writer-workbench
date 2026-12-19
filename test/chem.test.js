@@ -46,7 +46,7 @@ const OPT = {
   origin: [0, 0],
 };
 
-// 按 charId 汇总每个字的墨迹上下边界
+// 按 charId 汇总每个字的墨迹边界
 function charBoxes(text, autoFormula) {
   const opt = autoFormula === false ? { ...OPT, autoFormula: false } : OPT;
   const r = hw.compose(text, [font], st, opt);
@@ -55,8 +55,10 @@ function charBoxes(text, autoFormula) {
     const id = Number(s.charId);
     if (!Number.isFinite(id) || !s.pts || !s.pts.length) continue;
     let g = map.get(id);
-    if (!g) { g = { minY: Infinity, maxY: -Infinity }; map.set(id, g); }
+    if (!g) { g = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity }; map.set(id, g); }
     for (const p of s.pts) {
+      if (p[0] < g.minX) g.minX = p[0];
+      if (p[0] > g.maxX) g.maxX = p[0];
       if (p[1] < g.minY) g.minY = p[1];
       if (p[1] > g.maxY) g.maxY = p[1];
     }
@@ -215,4 +217,37 @@ test('指数后紧跟单位时补空格：指数抬起、单位留在基线', ()
 
 test('没有乘号的区间数字不能当成指数', () => {
   assert.ok(!charBoxes('取10-20 mL').has(9), '10-20 这类区间数字保持原样');
+});
+
+test('小数指数 10^-3.20 整体排成上标', () => {
+  // c(H^+) = 10^-3.20：^ 后第 3 位起分别是 3、.、2、0
+  const box = charBoxes('c(H^+) = 10^-3.20');
+  const zero = box.get(10); // 10 的 0
+  const three = box.get(13);
+  const dot = box.get(14);
+  const two = box.get(15);
+  const last = box.get(16);
+  assert.ok(zero && three && dot && two && last, '.20 都要写出来');
+  assert.ok(three.maxY < zero.maxY - 1.0, '指数首位的 3 抬到上标位置');
+  assert.ok(two.maxY < zero.maxY - 1.0, `小数点后的 2 也要抬着（0 底 ${zero.maxY.toFixed(1)}，2 底 ${two.maxY.toFixed(1)}）`);
+  assert.ok(last.maxY < zero.maxY - 1.0, '小数点后的 0 也要抬着');
+  assert.ok(dot.maxY < zero.maxY - 1.0, '指数里的小数点也画在上标高度');
+});
+
+test('根号顶横盖住圆括号里的整个被开方数', () => {
+  // s = √(0.003748/3)：原来按 0.40em/字估算，顶横只盖到 (0.0
+  const box = charBoxes('s = √(0.003748/3)');
+  const root = box.get(4);
+  const lastDigit = box.get(15);
+  assert.ok(root && lastDigit, '根号和被开方数都要写出来');
+  assert.ok(root.maxX > lastDigit.maxX, `顶横要盖过最后一个 3（顶横右端 ${root.maxX.toFixed(1)}，3 右端 ${lastDigit.maxX.toFixed(1)}）`);
+});
+
+test('根号顶横盖住方括号里的求和式', () => {
+  // s = √[∑Δi^2 / (n - 1)]：√ 后是方括号，以前不延伸顶横
+  const box = charBoxes('s = √[∑Δi^2 / (n - 1)]');
+  const root = box.get(4);
+  const closeBracket = box.get(21);
+  assert.ok(root && closeBracket, '根号和方括号都要写出来');
+  assert.ok(root.maxX > closeBracket.maxX, `顶横要盖过右方括号（顶横右端 ${root.maxX.toFixed(1)}，] 右端 ${closeBracket.maxX.toFixed(1)}）`);
 });
