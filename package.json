@@ -1,6 +1,6 @@
 {
   "name": "writing-machine-workbench",
-  "version": "1.9.12",
+  "version": "1.9.13",
   "private": true,
   "description": "写字机工作台：仿奎享雕刻的排版与书写控制，导入 Word 保持原段落格式",
   "main": "electron/main.js",

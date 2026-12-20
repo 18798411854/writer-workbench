@@ -499,14 +499,40 @@ test('下标 i（Δi）：圆点与竖干之间留有空隙，不会糊成逗号
   assert.ok(dot.bottom - dot.top >= 0.18, '圆点不能缩成一个点');
 });
 
-test('α 手绘为标准希腊字母：圆肚右上留口，尾巴穿出基线（不会写成拉丁 a）', () => {
-  const { map } = charBoxes('α = c');
+test('α 手绘为标准希腊字母：圆肚 + 右上方起笔的长竖穿出基线并向右上勾尾（不会写成拉丁 a）', () => {
+  const { map, strokes } = charBoxes('α = c');
   const alpha = map.get(0);
   const c = map.get(4);
   assert.ok(alpha && c, 'α 和参照字母 c 都要有笔画');
   assert.ok(alpha.maxX - alpha.minX >= 3.4, `α 应足够舒展（宽 ${(alpha.maxX - alpha.minX).toFixed(2)}mm）`);
   assert.ok(alpha.maxY > c.maxY + 0.45,
     `α 的尾巴应伸到基线下方（α 底 ${alpha.maxY.toFixed(2)}，c 底 ${c.maxY.toFixed(2)}）`);
+  // 两笔：圆肚 + 右侧长竖。长竖从圆肚顶部高度（右上方）起笔，沿圆肚右缘下行穿出基线，
+  // 末端向右上勾起——这是 α 区别于拉丁 a（尾巴从圆肚右下角接出）的关键
+  const parts = strokes.filter((s) => Number(s.charId) === 0).map((s) => {
+    const xs = s.pts.map((p) => p[0]);
+    const ys = s.pts.map((p) => p[1]);
+    let lowIdx = 0;
+    for (let k = 1; k < ys.length; k++) if (ys[k] > ys[lowIdx]) lowIdx = k;
+    return {
+      n: s.pts.length,
+      minY: Math.min(...ys),
+      maxY: Math.max(...ys),
+      lowX: xs[lowIdx],
+      lowY: ys[lowIdx],
+      lastX: xs[xs.length - 1],
+      lastY: ys[ys.length - 1],
+    };
+  });
+  assert.equal(parts.length, 2, 'α 应由圆肚和右侧长竖两笔组成');
+  parts.sort((a, b) => b.maxY - a.maxY);
+  const stem = parts[0];
+  const loop = parts[1];
+  assert.ok(stem.minY <= loop.minY + 0.3,
+    `长竖要从圆肚顶部高度起笔，不能只从右下角接出（长竖顶 ${stem.minY.toFixed(2)}，圆肚顶 ${loop.minY.toFixed(2)}）`);
+  assert.ok(stem.maxY >= loop.maxY + 0.5, '长竖要穿出圆肚底部并伸到基线下方');
+  assert.ok(stem.lastX - stem.lowX >= 0.4, '尾巴最低点之后要向右勾出');
+  assert.ok(stem.lastY <= stem.lowY - 0.35, '尾巴末端要向上勾起');
 });
 
 test('可逆箭头 ⇌：上右下左两支鱼叉箭头（单侧倒钩），不是两支满箭头', () => {
