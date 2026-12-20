@@ -109,8 +109,8 @@ const DEFAULTS = {
     zFeed: 10000,
     jogFeed: 4000,
     window: 3,
-    dwellDown: 0.08,
-    dwellUp: 0.05,
+    dwellDown: 0,
+    dwellUp: 0,
   },
   style: {
     profile: 'natural',
@@ -146,12 +146,23 @@ function deepMerge(base, patch) {
   return out;
 }
 
+function migrateConfig(out) {
+  // 1.9.14：落笔/抬笔 G4 停留默认关闭（每笔停顿会造成明显顿挫、整篇多几分钟）。
+  // 旧版本默认值恰好是 0.08 / 0.05，用户没改过时迁移为 0；显式改过其他数值则保留。
+  const m = out && out.machine;
+  if (m && Number(m.dwellDown) === 0.08 && Number(m.dwellUp) === 0.05) {
+    m.dwellDown = 0;
+    m.dwellUp = 0;
+  }
+  return out;
+}
+
 function loadConfig() {
   try {
     const raw = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8').replace(/^\uFEFF/, ''));
     const out = deepMerge(DEFAULTS, raw);
     if (!out.ai || typeof out.ai !== 'object') out.ai = { ...DEFAULTS.ai };
-    return out;
+    return migrateConfig(out);
   } catch (e) {
     return JSON.parse(JSON.stringify(DEFAULTS));
   }

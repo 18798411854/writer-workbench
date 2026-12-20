@@ -4773,17 +4773,16 @@ function bboxOf(strokes) {
 function toGcode(strokes, opt, meta) {
   const L = [];
   const { penUp, penDown, zFeed, travel } = opt;
-  // 抬/落笔后停留（秒，GRBL 的 G4 P 单位为秒）。这是硬约束：
-  // 落笔后先等墨触纸，抬笔后先等笔尖离纸，再开始后续 Z/XY 动作。
-  // 默认 0.05 / 0.08：4mm 的 Z 行程按 zFeed=10000 约 0.024s，停留取其 2~3 倍；
-  // 可由 opt.dwellDown / opt.dwellUp 覆盖，设 0 关闭。
-  // 注意：部分固件对 G4 支持不佳，需真机复核。
+  // 抬/落笔后停留（秒，GRBL 的 G4 P 单位为秒）。
+  // 默认关闭（0）：每笔都停 0.05~0.08s 会让整篇多出几分钟停顿、书写明显顿挫，
+  // 且 Z 与 XY 本就在不同行，不依赖 G4 也能抬笔到位。需要时可由 opt.dwellDown /
+  // opt.dwellUp 或机器配置显式开启（0~1 秒）。
   const dwellSec = (v, dflt) => {
     const n = Number(v === undefined ? dflt : v);
     return Number.isFinite(n) ? clamp(n, 0, 1) : dflt;
   };
-  const dwellUp = dwellSec(opt.dwellUp, 0.05);
-  const dwellDown = dwellSec(opt.dwellDown, 0.08);
+  const dwellUp = dwellSec(opt.dwellUp, 0);
+  const dwellDown = dwellSec(opt.dwellDown, 0);
   // 轻放笔：先快速降到接近纸面，再慢速压到目标深度，避免"砸"出墨点
   const softLanding = opt.softLanding === true;
   const softFeed = Math.min(zFeed, 2000);

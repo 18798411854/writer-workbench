@@ -34,3 +34,21 @@ test('手动落笔/抬笔的停留可关闭', async () => {
   await g.pen(false);
   assert.deepStrictEqual(g.writes, ['G90 G1 Z0 F10000']);
 });
+
+test('未配置停留时默认关闭，不发 G4', async () => {
+  const g = new Grbl({ penUp: 0, penDown: 4, zFeed: 10000 });
+  g.connected = true;
+  g.writes = [];
+  g.port = {
+    isOpen: true,
+    write(buf) {
+      g.writes.push(String(buf).trim());
+      setImmediate(() => g._onLine('ok'));
+    },
+  };
+  await g.pen(true);
+  assert.deepStrictEqual(g.writes, ['G90 G1 Z4 F10000']);
+  g.writes = [];
+  await g.pen(false);
+  assert.deepStrictEqual(g.writes, ['G90 G1 Z0 F10000']);
+});

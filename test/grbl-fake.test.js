@@ -156,3 +156,29 @@ test('stop 后抬笔并停留，不把笔留在纸面', async () => {
   assert.ok(sent.includes('G90 G1 Z0 F10000'), '停止后必须抬笔');
   assert.ok(sent.includes('G4 P0.05'), '抬笔后必须有停留');
 });
+
+test('试运行剔除 G4 停留与纯 Z 指令，只保留 XY 轨迹', async () => {
+  const { g, fake } = await connected();
+  g.run(
+    [
+      'G1 Z8.37 F2000',
+      'G4 P0.08',
+      'G1 X10.000 Y20.000 F1500',
+      'G1 X11.000 Y20.500 Z8.382 F1700',
+      'G1 Z0 F10000',
+      'G4 P0.05',
+      'G0 X30.000 Y40.000',
+    ],
+    { dryRun: true }
+  );
+  for (let i = 0; i < 12; i++) fake.feed('ok\n');
+  assert.deepStrictEqual(lines(fake), [
+    'G21',
+    'G90',
+    'G94',
+    'G0 Z0',
+    'G1 X10.000 Y20.000 F1500',
+    'G1 X11.000 Y20.500 F1700',
+    'G0 X30.000 Y40.000',
+  ]);
+});
