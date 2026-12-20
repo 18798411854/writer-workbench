@@ -1094,7 +1094,7 @@ const PUNCT = {
   '】': [[[38, -154], [62, -150], [62, -50], [38, -46]]],
   '…': [dot(40, -22, 6), dot(80, -22, 6), dot(120, -22, 6)],
   '—': [[[28, -72], [172, -72]]],
-  '·': [dot(100, -88, 9)],
+  '·': [dot(100, -88, 7)],
 };
 
 // 标点占用的宽度（相对字格）：手写时标点比汉字窄，前后留白更紧凑
@@ -1414,6 +1414,11 @@ function arrowStrokes(ax, ay, bx, by, opts = {}) {
   const base = Math.atan2(-dy, -dx) + skew;
   const L = head * len;
   const armPt = (k, off) => [bx + Math.cos(base + off) * L * k, by + Math.sin(base + off) * L * k];
+  // 鱼叉箭头（标准可逆符号 ⇌ 的两支）：只在杆的一侧带一条倒钩，不是两支满箭头
+  if (opts.harpoon) {
+    out.push([armPt(1.0, spread), [bx, by]]);
+    return out;
+  }
   out.push([armPt(1.0, spread), [bx, by], armPt(0.80, -spread * 0.86)]);
   return out;
 }
@@ -1560,15 +1565,16 @@ const MATH_SYMBOLS = {
       mline(0.13, 0.27, 0.49, 0.33),
     ],
   },
-  // α：左侧圆弧肚 + 右下角向右甩出的尾巴（尾巴向下后往右收，不能垂直向下，否则像 q）
+  // α：标准希腊字母——左侧圆肚在右上明显留口，右侧接一条向下、向右甩出并穿出基线的长尾，
+  // 整体像一条朝右的鱼；原字形圆肚近乎闭合、尾巴又短，读起来就是拉丁 a
   'α': {
-    w: 0.72,
+    w: 0.86,
     strokes: [
       mcurve((t) => {
-        const a = 0.80 + Math.PI * 2 * 0.793 * t;
-        return [0.30 + 0.205 * Math.cos(a), 0.30 + 0.27 * Math.sin(a)];
-      }, 0, 1, 24),
-      mcurve((t) => [0.47 + 0.18 * t, 0.19 - 0.27 * t + 0.12 * t * t], 0, 1, 12),
+        const a = 0.95 + Math.PI * 2 * 0.82 * t;
+        return [0.30 + 0.195 * Math.cos(a), 0.33 + 0.235 * Math.sin(a)];
+      }, 0, 1, 28),
+      mcurve((t) => [0.492 + 0.10 * t + 0.21 * t * t, 0.288 - 0.438 * t], 0, 1, 16),
     ],
   },
   // ρ：像小写 p 一样，先画左侧的圆碗，再从中线拖一条尾巴到基线下
@@ -2177,12 +2183,14 @@ function layoutChem(text, fonts, st, rng, opt) {
     const len = size * 1.35;
     ensure(len + gapOp * 2);
     x += gapOp;
-    if (kind === 'eq') {
-      // 可逆箭头 ⇌：上排向右、下排向左，杆微弯、箭头两臂不等长
-      const y1 = y - size * 0.52;
-      const y2 = y - size * 0.16;
-      for (const s of arrowStrokes(x, y1, x + len, y1, { head: 0.22, spread: 0.46 })) add(s);
-      for (const s of arrowStrokes(x + len, y2, x, y2, { head: 0.22, spread: 0.46 })) add(s);
+    if (kind === 'rev' || kind === 'eq') {
+      // ⇌ / ⇋ 用标准鱼叉箭头（每支只带一条倒钩）；⇄ 才画两支满箭头
+      const rev = kind === 'rev';
+      const opt2 = rev ? { head: 0.30, spread: 0.52, harpoon: true } : { head: 0.26, spread: 0.46 };
+      const y1 = y - size * 0.54;
+      const y2 = y - size * 0.22;
+      for (const s of arrowStrokes(x, y1, x + len, y1, opt2)) add(s);
+      for (const s of arrowStrokes(x + len, y2, x, y2, opt2)) add(s);
     } else if (kind === 'left') {
       const yy = y - size * 0.33;
       for (const s of arrowStrokes(x + len, yy, x, yy)) add(s);
@@ -2209,7 +2217,7 @@ function layoutChem(text, fonts, st, rng, opt) {
     x += size * 0.46;
   };
 
-  const dot = (level = 0.30, R = size * 0.065, xoff = 0.10, adv = 0.24) => {
+  const dot = (level = 0.30, R = size * 0.036, xoff = 0.10, adv = 0.24) => {
     ensure(size * 0.4);
     // 结晶水点：小螺旋填实，落笔后是一个实心点，不是空心圆
     const px = x + size * xoff;
@@ -2310,10 +2318,11 @@ function layoutChem(text, fonts, st, rng, opt) {
     }
 
     if (ch === '-' && chars[i + 1] === '>') { arrow('one'); i++; prevFormula = false; sup = false; continue; }
-    if (ch === '<' && chars[i + 1] === '=' && chars[i + 2] === '>') { arrow('eq'); i += 2; prevFormula = false; sup = false; continue; }
+    if (ch === '<' && chars[i + 1] === '=' && chars[i + 2] === '>') { arrow('rev'); i += 2; prevFormula = false; sup = false; continue; }
     if (ch === '→') { arrow('one'); prevFormula = false; sup = false; continue; }
     if (ch === '←') { arrow('left'); prevFormula = false; sup = false; continue; }
-    if (ch === '⇌' || ch === '⇄' || ch === '⇋') { arrow('eq'); prevFormula = false; sup = false; continue; }
+    if (ch === '⇌' || ch === '⇋') { arrow('rev'); prevFormula = false; sup = false; continue; }
+    if (ch === '⇄') { arrow('eq'); prevFormula = false; sup = false; continue; }
     if (ch === '↑') { stateArrow(true); prevFormula = false; sup = false; continue; }
     if (ch === '↓') { stateArrow(false); prevFormula = false; sup = false; continue; }
 
@@ -2422,7 +2431,7 @@ function layoutChem(text, fonts, st, rng, opt) {
       continue;
     }
 
-    if (ch === '.') { dot(0.05, size * 0.05, 0.17, 0.38); prevFormula = false; sup = false; continue; }
+    if (ch === '.') { dot(0.048, size * 0.036, 0.17, 0.40); prevFormula = false; sup = false; continue; }
 
     if (ch.codePointAt(0) >= 0x2e80) { cjk(ch); prevFormula = false; sup = false; continue; }
 
@@ -3087,12 +3096,15 @@ function layout(text, fonts, st, rng, opt) {
     const arrow = (kind) => {
       const len = size * 1.15;
       cx += size * 0.075;
-      if (kind === 'eq') {
-        const y1 = baseY - size * 0.50;
-        const y2 = baseY - size * 0.14;
-        // 可逆箭头 ⇌：杆微弯、箭头两臂不等长
-        for (const s of arrowStrokes(cx, y1, cx + len, y1, { head: 0.26, spread: 0.46 })) put(s);
-        for (const s of arrowStrokes(cx + len, y2, cx, y2, { head: 0.26, spread: 0.46 })) put(s);
+      if (kind === 'rev' || kind === 'eq') {
+        // ⇌ / ⇋ / <=> 是标准可逆符号：上支向右、下支向左，各只带一条倒钩（鱼叉形）；
+        // ⇄ 才画两支满箭头，两者不能混成同一个形状
+        const rev = kind === 'rev';
+        const aopt = rev ? { head: 0.30, spread: 0.52, harpoon: true } : { head: 0.26, spread: 0.46 };
+        const y1 = baseY - size * 0.54;
+        const y2 = baseY - size * 0.22;
+        for (const s of arrowStrokes(cx, y1, cx + len, y1, aopt)) put(s);
+        for (const s of arrowStrokes(cx + len, y2, cx, y2, aopt)) put(s);
       } else if (kind === 'left') {
         const yy = baseY - size * 0.33;
         for (const s of arrowStrokes(cx + len, yy, cx, yy)) put(s);
@@ -3116,7 +3128,9 @@ function layout(text, fonts, st, rng, opt) {
       }
       cx += size * 0.40;
     };
-    const dot = (level = 0.32, R = size * 0.068, xoff = 0.10, adv = 0.25) => {
+    // 实心点路径半径：预览/纸面墨线约 0.36mm（≈0.06em@6mm），点的视觉直径 ≈ 2R + 墨线宽。
+    // 路径半径超过 0.04em 后点会比笔画粗一倍，所以统一收到 0.03~0.04em（约 0.8mm 墨点）
+    const dot = (level = 0.32, R = size * 0.040, xoff = 0.10, adv = 0.25) => {
       // 点用小螺旋填实，落笔是实心点而不是空心圆
       const px = cx + size * xoff;
       const py = baseY - size * level;
@@ -3171,31 +3185,31 @@ function layout(text, fonts, st, rng, opt) {
       if (ch === '·' || ch === '・') {
         // 间隔点放在前后字符中间：贴着前一个字母的尾笔会粘成 d / l 的一部分，看起来像点消失了
         if (j > sp.start && /[A-Za-z0-9]/.test(chars[j - 1] || '')) cx += size * 0.13;
-        dot(0.32, size * 0.068, 0.10, 0.34);
+        dot(0.32, Math.max(0.20, size * 0.040), 0.10, 0.32);
         prevFormula = false;
         continue;
       }
       // 小数点要落在基线上，不能被当成结晶水点画到字腰；
-      // 和前后数字都留出一点空隙，否则会和 0 粘成一块、读成 001
-      // 小数点比句号小得多：半径压到 0.02 em，落笔后只留一个正常大小的点
+      // 和前后数字都留出一点空隙，否则会和 0 粘成一块、读成 001。
+      // 半径按 0.036em 取并设 0.18mm 下限（墨线宽 0.36mm 本身已经构成实心圆点），太大点会比笔画还粗
       if (ch === '.') {
-        // 小数点画成实心圆点（半径 0.072 em，底部贴基线），太小会被笔迹吞掉、25.00 读成 2500；
         // 指数里的小数点（10^-3.20）跟着上标数字抬高，后面的数字继续上标
         if (sup) {
-          dot(CHEM_SUP + 0.074, size * 0.074, 0.17, 0.32);
+          dot(CHEM_SUP + 0.030, Math.max(0.15, size * 0.028), 0.17, 0.28);
           sup = /[0-9]/.test(chars[j + 1] || '');
         } else {
-          dot(0.09, size * 0.09, 0.17, 0.42);
+          dot(0.048, Math.max(0.18, size * 0.036), 0.17, 0.40);
           sup = false;
         }
         prevFormula = false;
         continue;
       }
       if (ch === '-' && chars[j + 1] === '>') { arrow('one'); j++; prevFormula = false; sup = false; continue; }
-      if (ch === '<' && chars[j + 1] === '=' && chars[j + 2] === '>') { arrow('eq'); j += 2; prevFormula = false; sup = false; continue; }
+      if (ch === '<' && chars[j + 1] === '=' && chars[j + 2] === '>') { arrow('rev'); j += 2; prevFormula = false; sup = false; continue; }
       if (ch === '→') { arrow('one'); prevFormula = false; sup = false; continue; }
       if (ch === '←') { arrow('left'); prevFormula = false; sup = false; continue; }
-      if (ch === '⇌' || ch === '⇄' || ch === '⇋') { arrow('eq'); prevFormula = false; sup = false; continue; }
+      if (ch === '⇌' || ch === '⇋') { arrow('rev'); prevFormula = false; sup = false; continue; }
+      if (ch === '⇄') { arrow('eq'); prevFormula = false; sup = false; continue; }
       if (ch === '↑') { stateArrow(true); prevFormula = false; sup = false; continue; }
       if (ch === '↓') { stateArrow(false); prevFormula = false; sup = false; continue; }
       // Δ / △：字库和 Hershey 都没有这个字，手绘一个略歪的三角形
@@ -3290,23 +3304,28 @@ function layout(text, fonts, st, rng, opt) {
         // 分别贴到基线下方 / 上方，写出来才像印刷体的角标
         if (sub) {
           // 下标 i 手绘：短竖 + 实心圆点。字库里的 i 缩小后只剩一个小点，
-          // 表 3-6 的 Δi 看起来像分号
+          // 表 3-6 的 Δi 看起来像分号。点与竖干之间要留出比墨线还宽的空隙，
+          // 否则 0.36mm 的笔迹会把两者连成一个逗号/分号
           if (ch === 'i') {
             const ix = cx + size * 0.12;
             const yb = baseY + size * CHEM_SUB;
-            const ih = size * 0.24;
+            const ih = size * 0.17;
+            const gap = size * 0.11;
+            const dr = Math.max(0.05, size * 0.026);
             if (draw) {
               put([[ix, yb], [ix + size * 0.012, yb - ih]]);
-              const pr = Math.max(0.13, size * 0.036);
-              const py = yb - ih - pr * 1.8;
-              const ring = [];
-              for (let k = 0; k <= 12; k++) {
-                const a = (k / 12) * Math.PI * 2;
-                ring.push([ix + pr * Math.cos(a), py + pr * Math.sin(a)]);
+              const dcx = ix + size * 0.008;
+              const dcy = yb - ih - gap - dr;
+              const spiral = [];
+              for (let k = 0; k <= 24; k++) {
+                const t = k / 24;
+                const a = t * Math.PI * 2 * 3.5;
+                const rad = dr * (1 - t * 0.9);
+                spiral.push([dcx + Math.cos(a) * rad, dcy + Math.sin(a) * rad]);
               }
-              put(ring);
+              put(spiral);
             }
-            cx += size * 0.30;
+            cx += size * 0.32;
             prevFormula = false;
             sub = false;
             continue;
@@ -3442,20 +3461,21 @@ function layout(text, fonts, st, rng, opt) {
         if (sqrtPend && j === sqrtPend.outerClose) { prevFormula = true; sup = false; continue; }
         glyph(ch, 1, 0); prevFormula = true; sup = false; continue;
       }
-      // 度数符号：手绘右上角小圆圈（K° 的标准态符号）
+      // 度数符号：手绘右上角小圆圈（K° 的标准态符号）。圈要够大，
+      // 0.36mm 墨线画完中间还得留出可见的孔，否则缩成实心点
       if (ch === '°') {
         if (draw) {
-          const rr = Math.max(0.10, size * 0.072);
-          const ccx = cx + size * 0.16;
-          const ccy = baseY - size * 0.55;
+          const rr = Math.max(0.11, size * 0.082);
+          const ccx = cx + size * 0.17;
+          const ccy = baseY - size * 0.60;
           const circ = [];
-          for (let k = 0; k <= 16; k++) {
-            const a = (k / 16) * Math.PI * 2;
+          for (let k = 0; k <= 20; k++) {
+            const a = (k / 20) * Math.PI * 2;
             circ.push([ccx + Math.cos(a) * rr, ccy + Math.sin(a) * rr]);
           }
           put(circ);
         }
-        cx += size * 0.42;
+        cx += size * 0.44;
         prevFormula = false;
         sup = false;
         continue;
@@ -3690,8 +3710,10 @@ function layout(text, fonts, st, rng, opt) {
               }
             }
           }
-          // K°(HAc) 这类带度数符号的式子整体量宽，不能把 ° 或 (HAc) 拆到下一行
-          if (j > i && chars[j - 1] === '°' && (chars[j] === '(' || chars[j] === '[')) {
+          // K°(HAc)、c(HAc)、f(x) 这类“标识字母/度数符号 + 括号”整体量宽：
+          // 放不下时整个挪到下一行，不能把 (HAc) 拆走、让 c 孤零零留在行末
+          if (j > i && (chars[j - 1] === '°' || (j - i <= 2 && /[A-Za-z]$/.test(chars[j - 1])))
+            && (chars[j] === '(' || chars[j] === '[')) {
             const pe = unitMap.parenEnd[j];
             if (pe > j) wordW += measureChars(j, pe);
           }
@@ -3867,11 +3889,12 @@ function layout(text, fonts, st, rng, opt) {
             // 否则 Z、A、B、C、e 这些字母上会凭空多出实心点
             if (!DOT_CHARS.test(ch)) continue;
             const mx = (dminX + dmaxX) / 2;
-            // 小数点单独定半径（0.09 em，底部贴基线，绝对下限 0.25mm）：表格缩到 3mm 左右仍要看得见，
-            // 否则 0.90 读成 090、0.02065 读成 002065；i/j 等字母自带的点保持原大小
+            // 实心点路径半径（mm）：墨线本身宽 0.30~0.36mm，点的视觉直径 ≈ 2R + 墨线宽。
+            // 按 0.036em 取（6mm 字号 R≈0.22mm → 墨点约 0.8mm），并用 0.20mm 下限兜住 3mm 小表格：
+            // 不能按大字号等比例放大路径半径，否则正文的 0.09em 会让点比笔画粗一倍
             let rr = isDecPoint
-              ? Math.max(0.25, Math.max(0, st.dotRadiusGuard || 0), st.size * 0.09)
-              : Math.max(Math.max(0.18, st.dotRadiusGuard || 0), st.size * 0.045);
+              ? Math.max(Math.max(0, st.dotRadiusGuard || 0), Math.min(0.26, Math.max(0.20, st.size * 0.036)))
+              : Math.max(Math.max(0.14, st.dotRadiusGuard || 0), Math.min(0.20, st.size * 0.032));
             // 小数点与数字共用基线和行内慢波，避免点在相邻数字之间忽高忽低
             const baseYText = line.y + st.size * 0.5 + line.wave(line.x * 0.3) + line.gw.y(line.x) + lsag
               - st.size * ((st.latinLiftBase || 0) + (st.digitLift || 0));
@@ -3957,8 +3980,9 @@ function layout(text, fonts, st, rng, opt) {
         const commonPair = /th|he|in|er|an|re|on|at|en|nd|ti|es|or|te|of|ed|is|it|al|ar/i.test(ch + nextC2);
         const needsRoom = isLetterPair && /nd|dw|wr|wt|ti|tt|nn|nm|mn/i.test(ch + nextC2);
         const onePair = ch === '1' && nextC2 === '1';
+        // 小数点前后要留出空隙：原来按“更紧”处理（-0.06em），小字号下 7 的起笔会压到小数点上读成 2570
         const pairTight = isDecimalPoint || beforeDecimalPoint
-          ? Math.max(0.06, st.digitTight || 0)
+          ? -0.05
           : isDigitPair
             ? (st.digitTight || 0)
             : isLetterPair
@@ -3972,11 +3996,14 @@ function layout(text, fonts, st, rng, opt) {
         const nextX = line.x + ladv + st.size * (loose + lgj + latinTrend + wordWave + spacingWave
           - endTight * Math.pow(lineProg(), 2) - pairTight - docTight2);
         // 扰动和多项紧排叠加后仍要留下净间距，避免日期与小字母叠成一团
-        const minGap = (isDecimalPoint || beforeDecimalPoint) ? 0.04
+        const minGap = (isDecimalPoint || beforeDecimalPoint) ? 0.075
           : onePair ? 0.075
             : needsRoom ? 0.06
               : isDigitPair ? 0.03 : 0.04;
-        const inkGap = st.size * ((st.latinInkGap || 0) + (isDigitPair ? (st.digitRunGap || 0) : 0));
+        // 小数点后的实际墨迹净距再加 0.18mm：小字号（3mm）下 7 的左下起笔会探进间距里，
+        // 只按 em 留空会被它压住小数点，读成 2570
+        const inkGap = st.size * ((st.latinInkGap || 0) + (isDigitPair ? (st.digitRunGap || 0) : 0)
+          + (isDecimalPoint ? 0.045 : 0)) + (isDecimalPoint ? 0.18 : 0);
         line.x = wordInternal
           ? Math.max(nextX, line.x + advW + st.size * minGap, inkMaxX > -Infinity ? inkMaxX + inkGap : 0)
           : nextX;
@@ -4173,12 +4200,12 @@ function layout(text, fonts, st, rng, opt) {
     if (ch === '°' || ch === '℃') {
       const size = st.size;
       const wave = line.wave(line.x * 0.3);
-      const rr = Math.max(0.10, size * 0.072);
-      const ccx = line.x + size * 0.16;
-      const ccy = line.y - size * 0.20 + wave;
+      const rr = Math.max(0.11, size * 0.082);
+      const ccx = line.x + size * 0.17;
+      const ccy = line.y - size * 0.25 + wave;
       const circ = [];
-      for (let k = 0; k <= 16; k++) {
-        const a = (k / 16) * Math.PI * 2;
+      for (let k = 0; k <= 20; k++) {
+        const a = (k / 20) * Math.PI * 2;
         circ.push([ccx + Math.cos(a) * rr, ccy + Math.sin(a) * rr]);
       }
       const cth = thin(circ, opt.minStep);
@@ -4226,10 +4253,12 @@ function layout(text, fonts, st, rng, opt) {
       const len = size * 1.35;
       const by = line.y + size * 0.5 + line.wave(line.x * 0.3);
       const bx = line.x;
-      const y1 = by - size * 0.50;
-      const y2 = by - size * 0.14;
+      const rev = ch !== '⇄';
+      const aopt = rev ? { head: 0.30, spread: 0.52, harpoon: true } : { head: 0.26, spread: 0.46 };
+      const y1 = by - size * 0.54;
+      const y2 = by - size * 0.22;
       for (const seg of [[bx, y1, bx + len, y1], [bx + len, y2, bx, y2]]) {
-        for (const raw of arrowStrokes(seg[0], seg[1], seg[2], seg[3], { head: 0.26, spread: 0.46 })) {
+        for (const raw of arrowStrokes(seg[0], seg[1], seg[2], seg[3], aopt)) {
           const out = thin(raw, opt.minStep);
           if (out.length < 2 || strokeLength(out) < opt.minStroke) continue;
           strokes.push({

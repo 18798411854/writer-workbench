@@ -382,12 +382,121 @@ test('表格小字号（3mm）下 0.90、25.00 的小数点仍然可见', () => 
       g.minY = Math.min(g.minY, p[1]); g.maxY = Math.max(g.maxY, p[1]);
     }
   }
+  const INK = 0.36; // 预览/纸面墨线宽：落到纸上的圆点直径 = 笔画路径直径 + 墨线宽
   for (const id of [1, 7]) {
     const b = map.get(id);
     assert.ok(b, `小数点 ${id} 应有笔画`);
-    assert.ok(b.maxX - b.minX >= 0.45 && b.maxY - b.minY >= 0.42,
-      `小字号小数点不能缩没（${(b.maxX - b.minX).toFixed(2)}×${(b.maxY - b.minY).toFixed(2)}mm）`);
+    const w = b.maxX - b.minX;
+    const h = b.maxY - b.minY;
+    assert.ok(w >= 0.20 && h >= 0.20, `小字号小数点不能缩没（路径 ${w.toFixed(2)}×${h.toFixed(2)}mm）`);
+    assert.ok(w + INK >= 0.52 && h + INK >= 0.52,
+      `小字号小数点带墨线后仍应清晰（墨点 ${(w + INK).toFixed(2)}×${(h + INK).toFixed(2)}mm）`);
   }
+});
+
+test('小数点与相邻数字留有空隙：小字号 25.70 不会被 7 的起笔压住读成 2570', () => {
+  const small = { ...st, size: 3 };
+  const r = hw.compose('25.70', [font], small, OPT);
+  const map = new Map();
+  for (const s of r.strokes) {
+    const id = Number(s.charId);
+    if (!Number.isFinite(id)) continue;
+    let g = map.get(id);
+    if (!g) { g = { minX: Infinity, maxX: -Infinity }; map.set(id, g); }
+    for (const p of s.pts) {
+      g.minX = Math.min(g.minX, p[0]); g.maxX = Math.max(g.maxX, p[0]);
+    }
+  }
+  const five = map.get(1);
+  const dot = map.get(2);
+  const seven = map.get(3);
+  assert.ok(five && dot && seven, '25.70 的每个字符都应有笔画');
+  assert.ok(dot.minX - five.maxX >= 0.34,
+    `小数点与 5 的路径间隙太小（${(dot.minX - five.maxX).toFixed(2)}mm）`);
+  assert.ok(seven.minX - dot.maxX >= 0.36,
+    `小数点与 7 的路径间隙太小（${(seven.minX - dot.maxX).toFixed(2)}mm）`);
+});
+
+test('圆点粗细：正文/公式的小数点与间隔点直径约 0.8mm，不会比笔画粗一倍', () => {
+  const INK = 0.36;
+  const cases = [
+    ['4.6815', 1, '公式小数点'],
+    ['25.00', 2, '正文小数点'],
+    ['mol·L⁻¹', 3, '间隔点'],
+    ['10^(−3.20)', 6, '指数小数点'],
+  ];
+  for (const [text, id, name] of cases) {
+    const b = charBoxes(text).map.get(id);
+    assert.ok(b, `${text} 的第 ${id} 个字符应有点笔画`);
+    const dia = Math.max(b.maxX - b.minX, b.maxY - b.minY) + INK;
+    assert.ok(dia >= 0.60, `${name}不能小到看不见（墨点直径 ${dia.toFixed(2)}mm）`);
+    assert.ok(dia <= 0.95, `${name}太粗（墨点直径 ${dia.toFixed(2)}mm，应约 0.8mm）`);
+  }
+});
+
+test('度数/标准态符号 ° 画成空心小圆圈，K°、c° 不会变成实心点', () => {
+  const INK = 0.36;
+  const { map } = charBoxes('K°(HAc) = [c(H+)/c°]^2');
+  for (const id of [1, 18]) {
+    const b = map.get(id);
+    assert.ok(b, `第 ${id} 个字符 ° 应有圆圈笔画`);
+    const dia = Math.min(b.maxX - b.minX, b.maxY - b.minY);
+    assert.ok(dia + INK >= 1.25, `° 外径太小（${(dia + INK).toFixed(2)}mm）`);
+    assert.ok(dia - INK >= 0.55, `° 内孔被墨线糊死，看起来像实心点（内径 ${(dia - INK).toFixed(2)}mm）`);
+  }
+});
+
+test('下标 i（Δi）：圆点与竖干之间留有空隙，不会糊成逗号或分号', () => {
+  const { strokes } = charBoxes('Δi = 1');
+  const parts = strokes
+    .filter((s) => Number(s.charId) === 1)
+    .map((s) => {
+      const ys = s.pts.map((p) => p[1]);
+      return { n: s.pts.length, top: Math.min(...ys), bottom: Math.max(...ys) };
+    });
+  assert.equal(parts.length, 2, '下标 i 应由竖干和圆点两笔组成');
+  const stem = parts.find((p) => p.n <= 3);
+  const dot = parts.find((p) => p !== stem);
+  assert.ok(stem && dot, '竖干和圆点都要有');
+  const gap = stem.top - dot.bottom;
+  assert.ok(gap >= 0.62, `圆点与竖干之间的路径空隙太小（${gap.toFixed(2)}mm，减去墨线宽后几乎粘住）`);
+  assert.ok(dot.bottom - dot.top >= 0.18, '圆点不能缩成一个点');
+});
+
+test('α 手绘为标准希腊字母：圆肚右上留口，尾巴穿出基线（不会写成拉丁 a）', () => {
+  const { map } = charBoxes('α = c');
+  const alpha = map.get(0);
+  const c = map.get(4);
+  assert.ok(alpha && c, 'α 和参照字母 c 都要有笔画');
+  assert.ok(alpha.maxX - alpha.minX >= 3.4, `α 应足够舒展（宽 ${(alpha.maxX - alpha.minX).toFixed(2)}mm）`);
+  assert.ok(alpha.maxY > c.maxY + 0.45,
+    `α 的尾巴应伸到基线下方（α 底 ${alpha.maxY.toFixed(2)}，c 底 ${c.maxY.toFixed(2)}）`);
+});
+
+test('可逆箭头 ⇌：上右下左两支鱼叉箭头（单侧倒钩），不是两支满箭头', () => {
+  const text = 'HAc(aq) ⇌ H+(aq)';
+  const revId = Array.from(text).indexOf('⇌');
+  const { strokes } = charBoxes('HAc(aq) ⇌ H+(aq)');
+  const arrow = strokes.filter((s) => Number(s.charId) === revId);
+  assert.ok(arrow.length >= 4, '⇌ 应有上下两支箭头');
+  const spanX = (s) => Math.max(...s.pts.map((p) => p[0])) - Math.min(...s.pts.map((p) => p[0]));
+  const rods = arrow.slice().sort((a, b) => spanX(b) - spanX(a)).slice(0, 2);
+  const barbs = arrow.filter((s) => !rods.includes(s));
+  assert.equal(barbs.length, 2, '每支箭头只应有单侧的一条倒钩（鱼叉形），不能再补成两臂满箭头');
+  const yOf = (s) => s.pts.reduce((sum, p) => sum + p[1], 0) / s.pts.length;
+  const topRod = yOf(rods[0]) < yOf(rods[1]) ? rods[0] : rods[1];
+  const botRod = rods.find((r) => r !== topRod);
+  const topBarb = barbs.find((b) => yOf(b) < yOf(botRod));
+  const botBarb = barbs.find((b) => b !== topBarb);
+  assert.ok(topBarb && botBarb, '上、下各要有一条倒钩');
+  assert.ok(Math.max(...topBarb.pts.map((p) => p[1])) <= yOf(topRod) + 0.12,
+    '上半支鱼叉的倒钩只能朝上（在杆外侧）');
+  assert.ok(Math.min(...botBarb.pts.map((p) => p[1])) >= yOf(botRod) - 0.12,
+    '下半支鱼叉的倒钩只能朝下（在杆外侧）');
+  const tipRight = Math.max(...topRod.pts.map((p) => p[0]));
+  assert.ok(Math.max(...topBarb.pts.map((p) => p[0])) >= tipRight - 0.25, '上半支箭头尖在右端');
+  const tipLeft = Math.min(...botRod.pts.map((p) => p[0]));
+  assert.ok(Math.min(...botBarb.pts.map((p) => p[0])) <= tipLeft + 0.25, '下半支箭头尖在左端');
 });
 
 test('行首禁则：逗号、句号在任何版心宽度下都不落到下一行行首', () => {
