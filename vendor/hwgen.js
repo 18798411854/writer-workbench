@@ -1424,6 +1424,24 @@ function arrowStrokes(ax, ay, bx, by, opts = {}) {
 }
 
 /*
+  标准态符号 ⊖ / ⦵（Plimsoll symbol，圆圈内一横）：K⊖、c⊖、pK⊖ 右上角的标准态标记。
+  墨线本身宽 0.30~0.36mm，圈不能太小，否则圆圈内的一横会把它糊成实心点：
+  半径取 max(0.50mm, 0.125em)，4.8mm 正文字号约 0.60mm（外径约 1.56mm、横线上下各留 0.24mm 白缝），
+  表格 4mm 左右还有 0.15mm 白缝，3.6mm 下限靠 0.50mm 兜底。
+  横线两端伸进圆环笔画内，和圆圈连成 ⦵ 的横贯写法。
+*/
+function standardStateStrokes(cx, cy, size) {
+  const rr = Math.max(0.50, size * 0.125);
+  const ring = [];
+  for (let k = 0; k <= 20; k++) {
+    const a = (k / 20) * Math.PI * 2;
+    ring.push([cx + Math.cos(a) * rr, cy + Math.sin(a) * rr]);
+  }
+  const bar = [[cx - rr * 0.86, cy], [cx + rr * 0.86, cy]];
+  return [ring, bar];
+}
+
+/*
   Δ / △：字库和 Hershey 都没有这个字，手绘一个三角形。
   真人写 Δ 很少是正三角：顶点明显偏一边、两腿一陡一缓、底边带坡度且两头都出头，
   起笔还会越过顶点露个小尖。这里按这些特征画两笔（∧ + 底边）。
@@ -1708,7 +1726,7 @@ const UNIT_TOKENS = new Set(('g kg mg μg L mL dL cm mm km m s ms min h mol mmol
 const isUnitGap = (chars, i) => {
   const prev = chars[i - 1] || '';
   const next = chars[i + 1] || '';
-  if (!'0123456789⁰¹²³⁴⁵⁶⁷⁸⁹)%°'.includes(prev)) return false;
+  if (!'0123456789⁰¹²³⁴⁵⁶⁷⁸⁹)%°⊖⦵'.includes(prev)) return false;
   if (!/[A-Za-z]/.test(next)) return false;
   let k = i + 1;
   while (k < chars.length && /[A-Za-z]/.test(chars[k])) k++;
@@ -1729,7 +1747,7 @@ const ELEMENT_SYMBOLS = new Set(('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar 
 */
 const isSciToken = (tok, prevCh) => {
   if (ELEMENT_SYMBOLS.has(tok)) return true;
-  if (UNIT_TOKENS.has(tok)) return tok.length > 1 || /[0-9°%)\]·/^]/.test(prevCh || '');
+  if (UNIT_TOKENS.has(tok)) return tok.length > 1 || /[0-9°⊖⦵%)\]·/^]/.test(prevCh || '');
   const base = tok.replace(/\^-?\d+$/, '');
   if (base !== tok && (UNIT_TOKENS.has(base) || ELEMENT_SYMBOLS.has(base))) return true;
   const numUnit = /^\d+(?:\.\d+)?([A-Za-z]+)$/.exec(tok);
@@ -1856,6 +1874,8 @@ function normalizeMathText(text, opt) {
     }
     // Σ（希腊大写 Sigma）统一成 ∑，公式和正文都走同一套手绘求和号，避免字库缺字大小不齐
     if (ch === 'Σ') { out.push('∑'); origin.push(i); i++; continue; }
+    // 标准态符号 ⦵（U+29B5）统一成 ⊖（U+2296）：公式识别字符集与手绘分支只需要认一个
+    if (ch === '⦵') { out.push('⊖'); origin.push(i); i++; continue; }
     if (SUB_MAP[ch] !== undefined) { out.push(SUB_MAP[ch]); origin.push(i); i++; continue; }
     if (SUP_MAP[ch] !== undefined) {
       out.push('^'); origin.push(i);
@@ -2561,7 +2581,7 @@ function findFormulaSpans(chars) {
 
   // 整行数学版式：一行除了少量中文（如「平均」「实验」）外几乎全是数学字符且含等号/关系符时，
   // 整行交给公式排版。否则 ^2、√[...]、Σ 这些写法会被拆成正文片段，^ 和括号原样画在纸上
-  const MATH_LINE_CH = /[A-Za-z0-9\u0370-\u03ff\u2160-\u217f\u2200-\u22ff°℃±×÷·/^_=+\-()\[\]{}<>≈≤≥→←⇌⇄⇋↑↓.,;:'%√∫∏∞|!（）\s\u3000]/;
+  const MATH_LINE_CH = /[A-Za-z0-9\u0370-\u03ff\u2160-\u217f\u2200-\u22ff°℃⊖⦵±×÷·/^_=+\-()\[\]{}<>≈≤≥→←⇌⇄⇋↑↓.,;:'%√∫∏∞|!（）\s\u3000]/;
   const EQ_NUM_TAIL = /[\s\u3000]+[（(]\s*\d+\s*[-–—]\s*\d+\s*[）)]\s*$/;
   let lineStart = 0;
   for (let lineEnd = 0; lineEnd <= chars.length; lineEnd++) {
@@ -2613,7 +2633,7 @@ function findFormulaSpans(chars) {
   noBreak[i]：1 表示不能在 i 之前折行（i 是单位链里某个记号的起点）
 */
 function unitBreakMap(chars) {
-  const tokChar = /[A-Za-z0-9.^\-·\/%°μΩ]/;
+  const tokChar = /[A-Za-z0-9.^\-·\/%°⊖⦵μΩ]/;
   const unitWords = new Set([
     'mol', 'mmol', 'μmol', 'kmol', 'g', 'kg', 'mg', 'μg', 'L', 'mL', 'μL', 'dL',
     's', 'ms', 'min', 'h', 'd', 'K', '℃', 'Pa', 'kPa', 'MPa', 'J', 'kJ', 'cal',
@@ -2626,7 +2646,7 @@ function unitBreakMap(chars) {
     return { s: k, e, t: chars.slice(k, e).join('') };
   };
   const isUnitTok = (t, first) => {
-    if (!/^[A-Za-zμΩ%°]/.test(t)) return false;
+    if (!/^[A-Za-zμΩ%°⊖⦵]/.test(t)) return false;
     // 数字后紧跟的第一个记号按单位看（mol、g、K、L）
     if (first) return true;
     // 后面的只认明显的单位延续：mol、mL、L^-1、g·mol^-1
@@ -2702,7 +2722,7 @@ function unitBreakMap(chars) {
       if (c === '(' || c === '[') { depth++; k++; continue; }
       if (c === ')' || c === ']') { if (depth === 0) break; depth--; k++; continue; }
       if (c === '×') break;
-      if (/[A-Za-z0-9.^_+\-°%·\/\\μΩα-ωΑ-Ω⁰-⁹⁺⁻₀-₉]/.test(c)) { k++; continue; }
+      if (/[A-Za-z0-9.^_+\-°⊖⦵%·\/\\μΩα-ωΑ-Ω⁰-⁹⁺⁻₀-₉]/.test(c)) { k++; continue; }
       break;
     }
     if (depth !== 0) return pos;
@@ -3461,7 +3481,7 @@ function layout(text, fonts, st, rng, opt) {
         if (sqrtPend && j === sqrtPend.outerClose) { prevFormula = true; sup = false; continue; }
         glyph(ch, 1, 0); prevFormula = true; sup = false; continue;
       }
-      // 度数符号：手绘右上角小圆圈（K° 的标准态符号）。圈要够大，
+      // 度数符号：手绘右上角小圆圈（温度 °）。圈要够大，
       // 0.36mm 墨线画完中间还得留出可见的孔，否则缩成实心点
       if (ch === '°') {
         if (draw) {
@@ -3476,6 +3496,18 @@ function layout(text, fonts, st, rng, opt) {
           put(circ);
         }
         cx += size * 0.44;
+        prevFormula = false;
+        sup = false;
+        continue;
+      }
+      // 标准态符号 ⊖ / ⦵（K⊖、c⊖、pK⊖）：右上角空心小圆圈 + 圈内一横，与温度 ° 区分开
+      if (ch === '⊖' || ch === '⦵') {
+        if (draw) {
+          const ccx = cx + size * 0.21;
+          const ccy = baseY - size * 0.60;
+          for (const s of standardStateStrokes(ccx, ccy, size)) put(s);
+        }
+        cx += size * 0.50;
         prevFormula = false;
         sup = false;
         continue;
@@ -3671,7 +3703,7 @@ function layout(text, fonts, st, rng, opt) {
     if (latinFont && ch.charCodeAt(0) >= 0x21 && ch.charCodeAt(0) <= 0x7e) {
       // 英文按单词折行：先量整个单词的宽度，放不下就整体换行，不在单词中间断开。
       // ^ 也粘在前面的符号上（MnO4^2-），避免电荷被甩到下一行
-      const isWordChar = (c) => !!c && /[A-Za-z0-9'\u2019^\-\u00b0°]/.test(c);
+      const isWordChar = (c) => !!c && /[A-Za-z0-9'\u2019^\-\u00b0°⊖⦵]/.test(c);
       const prevCh = i > 0 ? chars[i - 1] : '\n';
       if (isWordChar(ch) && !isWordChar(prevCh)) {
         // 汉字后面接英文单词或数字：留一点呼吸，避免中英文贴在一起
@@ -3712,7 +3744,7 @@ function layout(text, fonts, st, rng, opt) {
           }
           // K°(HAc)、c(HAc)、f(x) 这类“标识字母/度数符号 + 括号”整体量宽：
           // 放不下时整个挪到下一行，不能把 (HAc) 拆走、让 c 孤零零留在行末
-          if (j > i && (chars[j - 1] === '°' || (j - i <= 2 && /[A-Za-z]$/.test(chars[j - 1])))
+          if (j > i && (/[°⊖⦵]$/.test(chars[j - 1]) || (j - i <= 2 && /[A-Za-z]$/.test(chars[j - 1])))
             && (chars[j] === '(' || chars[j] === '[')) {
             const pe = unitMap.parenEnd[j];
             if (pe > j) wordW += measureChars(j, pe);
@@ -4243,6 +4275,29 @@ function layout(text, fonts, st, rng, opt) {
         }
       }
       line.x += ch === '℃' ? size * 0.95 : size * 0.42;
+      continue;
+    }
+
+    // 标准态符号 ⊖ / ⦵：正文里没进公式片段的 K⊖(HAc)、c⊖ 也要写出“圆圈加一横”，
+    // 不能落到字库缺字或只剩一个小圆点
+    if (ch === '⊖' || ch === '⦵') {
+      const size = st.size;
+      const wave = line.wave(line.x * 0.3);
+      const ccx = line.x + size * 0.21;
+      const ccy = line.y - size * 0.25 + wave;
+      for (const raw of standardStateStrokes(ccx, ccy, size)) {
+        const out = thin(raw, opt.minStep);
+        if (out.length < 2) continue;
+        strokes.push({
+          pts: out,
+          feed: clamp(st.speed * 0.75 * line.speed, 300, 7000),
+          z: opt.penDown + rng.gauss() * st.zJitter * 0.5 + zOff,
+          page,
+          charId: i,
+        });
+      }
+      line.x += size * 0.50;
+      gapWander = gapWander * 0.78 + rng.gauss() * 0.63;
       continue;
     }
 

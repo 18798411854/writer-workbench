@@ -446,6 +446,42 @@ test('度数/标准态符号 ° 画成空心小圆圈，K°、c° 不会变成�
   }
 });
 
+test('标准态符号 ⊖：公式和正文都画成空心圆圈内加一横，内孔留白清晰（⦵ 同样归一）', () => {
+  const INK = 0.36;
+  const cases = [
+    ['K⊖(HAc) = [c(H+)/c⊖]^2', [1, 18]], // 公式路径
+    ['K⊖(HAc)', [1]],                      // 正文路径
+    ['K⦵(HAc)', [1]],                      // U+29B5 归一到 ⊖
+  ];
+  for (const [text, ids] of cases) {
+    const { strokes } = charBoxes(text);
+    for (const id of ids) {
+      const parts = strokes
+        .filter((s) => Number(s.charId) === id)
+        .map((s) => {
+          const xs = s.pts.map((p) => p[0]);
+          const ys = s.pts.map((p) => p[1]);
+          return { n: s.pts.length, minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+        });
+      assert.equal(parts.length, 2, `${text} 的 ⊖ 应由圆圈和横线两笔组成`);
+      const ring = parts.find((p) => p.n > 8);
+      const bar = parts.find((p) => p !== ring);
+      assert.ok(ring && bar, '圆圈和横线都要有');
+      const dia = ring.maxX - ring.minX;
+      const rr = dia / 2;
+      assert.ok(Math.abs((ring.maxY - ring.minY) - dia) <= 0.12, '圆圈要接近正圆');
+      const barY = (bar.minY + bar.maxY) / 2;
+      const ringCy = (ring.minY + ring.maxY) / 2;
+      assert.ok(Math.abs(barY - ringCy) <= 0.06, '横线要在圆心高度');
+      assert.ok(bar.maxX - bar.minX >= dia * 0.75, '横线要够长（⊖ 的横）');
+      assert.ok(bar.maxY - bar.minY <= 0.10, '横线要是水平的一横');
+      // 墨线宽 0.36mm：外径要够大，横线上下仍露出可见白缝，不能糊成实心点
+      assert.ok(dia + INK >= 1.75, `${text} 的 ⊖ 外径太小（${(dia + INK).toFixed(2)}mm）`);
+      assert.ok(rr - INK >= 0.30, `${text} 的 ⊖ 横线上下白缝被糊死（${(rr - INK).toFixed(2)}mm）`);
+    }
+  }
+});
+
 test('下标 i（Δi）：圆点与竖干之间留有空隙，不会糊成逗号或分号', () => {
   const { strokes } = charBoxes('Δi = 1');
   const parts = strokes
