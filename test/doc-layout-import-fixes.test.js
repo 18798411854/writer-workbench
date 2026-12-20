@@ -330,3 +330,112 @@ test('断行保护：pH = 6.86 与 (3-9) 都不会被拆成两半', () => {
   assert.ok(Math.max(...means2) - Math.min(...means2) < 4,
     '(3-9) 应完整地在同一行，不能拆成 (3- 和 9)');
 });
+
+test('整行公式：]^2 的单字符指数排成上标，脱字符不再画在纸上', () => {
+  const text = 'K°(HAc) = [c(H^+)/c°]^2 / [(c - c(H^+))/c°]';
+  const { map } = charBoxes(text);
+  const chars = Array.from(text);
+  const caret = chars.indexOf('^', chars.indexOf(']'));
+  assert.ok(caret > 0, '应找到 ] 后的 ^');
+  assert.ok(!map.has(caret), ']^2 的 ^ 不应作为普通字符画出来');
+  const two = map.get(caret + 1);
+  const k = map.get(0);
+  assert.ok(two && k, '上标 2 和 K 都应有笔画');
+  assert.ok(two.maxY - two.minY < (k.maxY - k.minY) * 0.8, '2 应缩小成上标');
+  assert.ok(two.maxY < k.maxY - 1.0, '2 应抬到基线上方');
+});
+
+test('长上标 10^-4.6815 的数字依次排开，不再叠成墨团', () => {
+  const text = 'K°(HAc)平均 = 10^(-4.6815) = 2.08×10^-5';
+  const { map } = charBoxes(text);
+  const chars = Array.from(text);
+  const start = text.indexOf('-4.6815');
+  const ids = [0, 1, 2, 3, 4, 5, 6].map((k) => start + k); // - 4 . 6 8 1 5
+  let prev = null;
+  for (const id of ids) {
+    const b = map.get(id);
+    assert.ok(b, `指数第 ${id} 个字符应有笔画`);
+    if (prev) {
+      assert.ok(b.minX >= prev.maxX - 0.15,
+        `相邻上标字符不能重叠（${chars[prev.id] || ''} 右 ${prev.maxX.toFixed(2)}，下一个左 ${b.minX.toFixed(2)}）`);
+    }
+    prev = { ...b, id };
+  }
+  const baseId = chars.lastIndexOf('1', start); // 底数 10 的 1
+  const base = map.get(baseId);
+  assert.ok(base, '底数 10 应有笔画');
+  assert.ok(base.maxY - base.minY > (map.get(start + 1).maxY - map.get(start + 1).minY) * 1.3,
+    '指数应明显小于底数');
+});
+
+test('表格小字号（3mm）下 0.90、25.00 的小数点仍然可见', () => {
+  const small = { ...st, size: 3 };
+  const r = hw.compose('0.90 25.00', [font], small, OPT);
+  const map = new Map();
+  for (const s of r.strokes) {
+    const id = Number(s.charId);
+    if (!Number.isFinite(id)) continue;
+    let g = map.get(id);
+    if (!g) { g = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity }; map.set(id, g); }
+    for (const p of s.pts) {
+      g.minX = Math.min(g.minX, p[0]); g.maxX = Math.max(g.maxX, p[0]);
+      g.minY = Math.min(g.minY, p[1]); g.maxY = Math.max(g.maxY, p[1]);
+    }
+  }
+  for (const id of [1, 7]) {
+    const b = map.get(id);
+    assert.ok(b, `小数点 ${id} 应有笔画`);
+    assert.ok(b.maxX - b.minX >= 0.45 && b.maxY - b.minY >= 0.42,
+      `小字号小数点不能缩没（${(b.maxX - b.minX).toFixed(2)}×${(b.maxY - b.minY).toFixed(2)}mm）`);
+  }
+});
+
+test('行首禁则：逗号、句号在任何版心宽度下都不落到下一行行首', () => {
+  for (let w = 36; w <= 70; w += 2) {
+    const { map } = charBoxes('一二三四五六七八九十，丁戊。', { ...OPT, width: w });
+    // 标点本来就在字格下方：同行时标点顶边 ≈ 前一个字的底边附近；换行后会低一整行（10mm 以上）
+    const back = (id) => { const b = map.get(id); return b ? [b.minY, b.maxY] : [NaN, NaN]; };
+    const gapAfter = (punctId, prevId) => back(punctId)[0] - back(prevId)[1];
+    assert.ok(gapAfter(10, 9) < 3.5,
+      `版心 ${w}mm 时逗号被挤到下一行行首（标点比前字低 ${gapAfter(10, 9).toFixed(1)}mm）`);
+    assert.ok(gapAfter(13, 12) < 3.5,
+      `版心 ${w}mm 时句号被挤到下一行行首（标点比前字低 ${gapAfter(13, 12).toFixed(1)}mm）`);
+  }
+});
+
+test('数字不拆行：4.7570 在任何宽度下都完整地留在同一行', () => {
+  for (let w = 36; w <= 80; w += 2) {
+    const { map } = charBoxes('一二三四五六七八九十 4.7570', { ...OPT, width: w });
+    const ys = [11, 12, 13, 14, 15].map((id) => {
+      const b = map.get(id);
+      return b ? (b.minY + b.maxY) / 2 : NaN;
+    });
+    const span = Math.max(...ys) - Math.min(...ys);
+    assert.ok(span < 2, `版心 ${w}mm 时 4.7570 被拆成两行（y 极差 ${span.toFixed(1)}mm）`);
+  }
+});
+
+test('公式组：续行按等号对齐成组，组位置随 seed 轻微错落', () => {
+  const lp = createLayoutParams({ hw, getConfig: () => ({ style: { profile: 'neat' }, machine: {} }), sanitizeStyle });
+  const lSt = lp.buildStyle(BASE);
+  const lOpt = lp.buildOpt(BASE);
+  lp.applyStyleParams(lSt, lOpt);
+  if (latin) lOpt.latinFont = latin;
+  const group = 'pK°(HAc)平均 = ΣpK°(HAc)实验 / n　　(3-10)\nΔi = pK°(HAc)平均 - pK°(HAc)实验\ns = √[ΣΔi^2 / (n - 1)]　　(3-11)';
+  const leadEm = (l) => Array.from(l.match(/^[\s\u3000]*/)[0])
+    .reduce((a, c) => a + (c === '\u3000' ? 1 : 0.45), 0);
+  const fmt = LB.formatDocText(hw, group, [font], lSt, lOpt, lOpt.width, { handIndent: false, seed: 'seedA|doc|0' });
+  const lines = fmt.split('\n');
+  assert.equal(lines.length, 3, '三行公式应保持三行');
+  // 后两行是续算行：缩进到主公式等号处，而不是各自独立居中
+  assert.ok(leadEm(lines[1]) > leadEm(lines[0]) + 2.5,
+    `Δi 续行应与主公式等号对齐（主 ${leadEm(lines[0]).toFixed(2)}em，续 ${leadEm(lines[1]).toFixed(2)}em）`);
+  assert.ok(leadEm(lines[2]) > leadEm(lines[0]) + 2.0,
+    `s 续行应与主公式等号对齐（主 ${leadEm(lines[0]).toFixed(2)}em，续 ${leadEm(lines[2]).toFixed(2)}em）`);
+  assert.ok(Math.abs(leadEm(lines[1]) - leadEm(lines[2])) < 1.6,
+    '两条续行的起点应大致在同一列');
+  // 轻微错落：不同 seed 下整组水平位置有变化
+  const leads = ['a', 'b', 'c', 'd', 'e'].map((s) => leadEm(LB.formatDocText(
+    hw, group, [font], lSt, lOpt, lOpt.width, { handIndent: false, seed: s + '|doc|0' }).split('\n')[0]));
+  assert.ok(new Set(leads.map((v) => v.toFixed(2))).size > 1, '不同 seed 的公式组位置应略有不同');
+});

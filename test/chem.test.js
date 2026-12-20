@@ -243,11 +243,19 @@ test('根号顶横盖住圆括号里的整个被开方数', () => {
   assert.ok(root.maxX > lastDigit.maxX, `顶横要盖过最后一个 3（顶横右端 ${root.maxX.toFixed(1)}，3 右端 ${lastDigit.maxX.toFixed(1)}）`);
 });
 
-test('根号顶横盖住方括号里的求和式', () => {
-  // s = √[∑Δi^2 / (n - 1)]：√ 后是方括号，以前不延伸顶横
+test('根号顶横盖住方括号里的求和式，外层方括号不画出来', () => {
+  // s = √[∑Δi^2 / (n - 1)]：√ 后是方括号，顶横罩住整段；外层方括号只用于分组，不再和顶横叠在一起
   const box = charBoxes('s = √[∑Δi^2 / (n - 1)]');
   const root = box.get(4);
-  const closeBracket = box.get(21);
-  assert.ok(root && closeBracket, '根号和方括号都要写出来');
-  assert.ok(root.maxX > closeBracket.maxX, `顶横要盖过右方括号（顶横右端 ${root.maxX.toFixed(1)}，] 右端 ${closeBracket.maxX.toFixed(1)}）`);
+  const lastIn = box.get(19);
+  const sup2 = box.get(10);
+  assert.ok(root && lastIn && sup2, '根号、被开方数末位和平方上标都要写出来');
+  assert.ok(!box.get(5) && !box.get(21), '根号外层方括号不应画出来，顶横已罩住整段');
+  assert.ok(root.maxX > lastIn.maxX, `顶横要盖过被开方数末位（顶横右端 ${root.maxX.toFixed(1)}，1 右端 ${lastIn.maxX.toFixed(1)}）`);
+  // 顶横要在平方上标上方，不能穿过 2
+  const r = hw.compose('s = √[∑Δi^2 / (n - 1)]', [font], st, OPT);
+  const rootPts = r.strokes.filter((s) => Number(s.charId) === 4).flatMap((s) => s.pts);
+  const rightMost = Math.max(...rootPts.map((p) => p[0]));
+  const barTop = Math.min(...rootPts.filter((p) => p[0] > rightMost - 0.5).map((p) => p[1]));
+  assert.ok(barTop < sup2.minY - 0.1, `顶横要高于平方上标（横 y=${barTop.toFixed(2)}，2 顶 ${sup2.minY.toFixed(2)}）`);
 });

@@ -1073,7 +1073,7 @@ function ring(cx, cy, r, n = 24) {
 const PUNCT = {
   '，': [[[47, -34], [55, -22], [52, -10], [45, -4]]],
   '。': [ring(48, -20, 11)],
-  '、': [[[40, -22], [56, -44]]],
+  '、': [[[38, -20], [50, -34], [58, -48]]],
   '；': [dot(52, -64, 6), [[47, -34], [55, -22], [52, -10], [45, -4]]],
   '：': [dot(50, -34, 6), dot(50, -80, 6)],
   '？': [[[34, -134], [50, -146], [66, -138], [72, -118], [60, -98], [53, -86]], dot(53, -40, 7)],
@@ -1566,9 +1566,9 @@ const MATH_SYMBOLS = {
     strokes: [
       mcurve((t) => {
         const a = 0.80 + Math.PI * 2 * 0.793 * t;
-        return [0.30 + 0.175 * Math.cos(a), 0.30 + 0.20 * Math.sin(a)];
+        return [0.30 + 0.205 * Math.cos(a), 0.30 + 0.27 * Math.sin(a)];
       }, 0, 1, 24),
-      mcurve((t) => [0.455 + 0.175 * t, 0.185 - 0.26 * t + 0.12 * t * t], 0, 1, 12),
+      mcurve((t) => [0.47 + 0.18 * t, 0.19 - 0.27 * t + 0.12 * t * t], 0, 1, 12),
     ],
   },
   // ρ：像小写 p 一样，先画左侧的圆碗，再从中线拖一条尾巴到基线下
@@ -1848,6 +1848,8 @@ function normalizeMathText(text, opt) {
         }
       }
     }
+    // Σ（希腊大写 Sigma）统一成 ∑，公式和正文都走同一套手绘求和号，避免字库缺字大小不齐
+    if (ch === 'Σ') { out.push('∑'); origin.push(i); i++; continue; }
     if (SUB_MAP[ch] !== undefined) { out.push(SUB_MAP[ch]); origin.push(i); i++; continue; }
     if (SUP_MAP[ch] !== undefined) {
       out.push('^'); origin.push(i);
@@ -2548,6 +2550,50 @@ function findFormulaSpans(chars) {
     spans.push({ start: cs, end: ce });
   }
 
+  // 整行数学版式：一行除了少量中文（如「平均」「实验」）外几乎全是数学字符且含等号/关系符时，
+  // 整行交给公式排版。否则 ^2、√[...]、Σ 这些写法会被拆成正文片段，^ 和括号原样画在纸上
+  const MATH_LINE_CH = /[A-Za-z0-9\u0370-\u03ff\u2160-\u217f\u2200-\u22ff°℃±×÷·/^_=+\-()\[\]{}<>≈≤≥→←⇌⇄⇋↑↓.,;:'%√∫∏∞|!（）\s\u3000]/;
+  const EQ_NUM_TAIL = /[\s\u3000]+[（(]\s*\d+\s*[-–—]\s*\d+\s*[）)]\s*$/;
+  let lineStart = 0;
+  for (let lineEnd = 0; lineEnd <= chars.length; lineEnd++) {
+    if (lineEnd < chars.length && chars[lineEnd] !== '\n') continue;
+    let a = lineStart;
+    let b = lineEnd;
+    lineStart = lineEnd + 1;
+    while (a < b && /[\s\u3000]/.test(chars[a])) a++;
+    while (b > a && /[\s\u3000]/.test(chars[b - 1])) b--;
+    if (b - a < 4) continue;
+    // 行尾式号 (3-7) 不并入公式，仍按正文写在右侧
+    let bodyEnd = b;
+    const rawLine = chars.slice(a, b).join('');
+    const mTail = EQ_NUM_TAIL.exec(rawLine);
+    if (mTail) {
+      bodyEnd = a + Array.from(rawLine.slice(0, rawLine.length - mTail[0].length).replace(/[\s\u3000]+$/, '')).length;
+      if (bodyEnd - a < 3) continue;
+    }
+    const body = chars.slice(a, bodyEnd);
+    const bodyText = body.join('');
+    if (!/[=≈≤≥→←⇌⇄⇋]/.test(bodyText)) continue;
+    if (!/[A-Za-z\u0370-\u03ff]/.test(bodyText)) continue;
+    let cjk = 0, bad = false, run = 0;
+    for (const c of body) {
+      if (/[\u4e00-\u9fff]/.test(c)) {
+        cjk++;
+        run++;
+        if (run > 2 || cjk > 4) { bad = true; break; }
+        continue;
+      }
+      run = 0;
+      if (/[，。；：！？、]/.test(c) || !MATH_LINE_CH.test(c)) { bad = true; break; }
+    }
+    if (bad) continue;
+    for (let k = spans.length - 1; k >= 0; k--) {
+      const sp = spans[k];
+      if (sp.start >= a && sp.end <= bodyEnd) spans.splice(k, 1);
+    }
+    spans.push({ start: a, end: bodyEnd, wholeLine: true });
+  }
+
   spans.sort((a, b) => a.start - b.start);
   return spans;
 }
@@ -2583,6 +2629,8 @@ function unitBreakMap(chars) {
     const w = readTok(i);
     if (w.e === i) continue;
     if (/^\d+(?:\.\d+)?$/.test(w.t)) {
+      // 数字（含小数点）整体不拆行：4.7570 不能断成行尾 4. 和下一行 7570
+      for (let q = i + 1; q < w.e; q++) noBreak[q] = 1;
       let k = w.e;
       let first = true;
       let last = w.e;
@@ -2955,7 +3003,8 @@ function layout(text, fonts, st, rng, opt) {
           ? baseY + shift - b.maxY * s
           : baseY - size * 0.30 + shift - cy * s;
         const amp = draw ? Math.min(0.03, st.wobble * 0.8) : 0;
-        const v = draw ? formulaVariant(rng, size) : null;
+        // 角标字符缩小后，位置/形变扰动也按比例收敛，长指数（10^-4.6815）不会叠成墨团
+        const v = draw ? formulaVariant(rng, size * Math.min(1, mul)) : null;
         const gcx = cx + ((b.maxX - b.minX) / 2) * s;
         const gcy = gy + ((b.minY + b.maxY) / 2) * s;
         for (const unitStroke of gl.strokes) {
@@ -2974,7 +3023,8 @@ function layout(text, fonts, st, rng, opt) {
           put(variantPoints(pts, v, gcx, gcy));
         }
         const minW = size * (/[a-z]/.test(ch) ? 0.22 : 0.29) * mul;
-        cx += Math.max((b.maxX - b.minX) * s, minW);
+        // 角标里的数字/字母缩小后容易粘连：每个字后面补一点字距，长指数和下标保持可读
+        cx += Math.max((b.maxX - b.minX) * s, minW) + (mul < 0.7 ? size * 0.03 : 0);
         return;
       }
 
@@ -3129,13 +3179,13 @@ function layout(text, fonts, st, rng, opt) {
       // 和前后数字都留出一点空隙，否则会和 0 粘成一块、读成 001
       // 小数点比句号小得多：半径压到 0.02 em，落笔后只留一个正常大小的点
       if (ch === '.') {
-        // 小数点画成实心圆点（0.05 em），太小会被笔迹吞掉、25.00 读成 2500；
+        // 小数点画成实心圆点（半径 0.072 em，底部贴基线），太小会被笔迹吞掉、25.00 读成 2500；
         // 指数里的小数点（10^-3.20）跟着上标数字抬高，后面的数字继续上标
         if (sup) {
-          dot(CHEM_SUP + 0.02, size * 0.042, 0.17, 0.26);
+          dot(CHEM_SUP + 0.074, size * 0.074, 0.17, 0.32);
           sup = /[0-9]/.test(chars[j + 1] || '');
         } else {
-          dot(0.05, size * 0.05, 0.17, 0.38);
+          dot(0.09, size * 0.09, 0.17, 0.42);
           sup = false;
         }
         prevFormula = false;
@@ -3170,9 +3220,32 @@ function layout(text, fonts, st, rng, opt) {
         const shift = ch === '√' ? 0 : (sub ? size * CHEM_SUB : sup ? -size * CHEM_SUP : 0);
         // √ 顶横：先画到根号自身宽度，写完被开方数后再把横线拉到实际结束位置
         let barEnd = 0, barY = 0;
+        let sqrtOuter = null;
         if (ch === '√') {
           barEnd = sym.w + 0.04;
-          barY = chars[j + 1] === '(' || chars[j + 1] === '[' ? 0.78 : 0.56;
+          const n1 = chars[j + 1] || '';
+          if (n1 === '(' || n1 === '[') {
+            // 找与外层括号配对的右括号：顶横已经罩住整段，外层括号不再画出；
+            // 顶横高度要高于被开方数里的上标（^2 顶部约在 0.68 em），否则横线会穿字
+            const closeC = n1 === '(' ? ')' : ']';
+            let d = 0;
+            let closeAt = -1;
+            for (let k = j + 1; k < sp.end; k++) {
+              if (chars[k] === '(' || chars[k] === '[') d++;
+              else if ((chars[k] === ')' || chars[k] === ']') && d > 0) {
+                d--;
+                if (d === 0) {
+                  if (chars[k] === closeC) closeAt = k;
+                  break;
+                }
+              }
+            }
+            const inner = closeAt > 0 ? chars.slice(j + 1, closeAt) : chars.slice(j + 1);
+            barY = inner.some((c) => c === '^') ? 0.86 : 0.68;
+            if (closeAt > 0) sqrtOuter = { open: j + 1, close: closeAt };
+          } else {
+            barY = 0.60;
+          }
         }
         const strokeCountBefore = strokes.length;
         // 手绘符号也逐次轻微变化：同一行里出现两次 ∑、× 时略有不同，不再像尺子画出来的。
@@ -3202,6 +3275,8 @@ function layout(text, fonts, st, rng, opt) {
             depth: 0,
             seenClose: false,
             started: false,
+            outerOpen: sqrtOuter ? sqrtOuter.open : -1,
+            outerClose: sqrtOuter ? sqrtOuter.close : -1,
           };
         }
         cx += size * (sym.w + 0.04) * mul;
@@ -3214,7 +3289,30 @@ function layout(text, fonts, st, rng, opt) {
         // 下标字母（K_a、H_2O 的 a）与上标指数：都要缩到 0.6 左右，
         // 分别贴到基线下方 / 上方，写出来才像印刷体的角标
         if (sub) {
-          glyph(ch, 0.62, size * CHEM_SUB);
+          // 下标 i 手绘：短竖 + 实心圆点。字库里的 i 缩小后只剩一个小点，
+          // 表 3-6 的 Δi 看起来像分号
+          if (ch === 'i') {
+            const ix = cx + size * 0.12;
+            const yb = baseY + size * CHEM_SUB;
+            const ih = size * 0.24;
+            if (draw) {
+              put([[ix, yb], [ix + size * 0.012, yb - ih]]);
+              const pr = Math.max(0.13, size * 0.036);
+              const py = yb - ih - pr * 1.8;
+              const ring = [];
+              for (let k = 0; k <= 12; k++) {
+                const a = (k / 12) * Math.PI * 2;
+                ring.push([ix + pr * Math.cos(a), py + pr * Math.sin(a)]);
+              }
+              put(ring);
+            }
+            cx += size * 0.30;
+            prevFormula = false;
+            sub = false;
+            continue;
+          }
+          // j 的点同样很小，缩太狠会变成一个分号，下标 j 单独放大一点
+          glyph(ch, ch === 'j' ? 0.80 : 0.66, size * CHEM_SUB);
           prevFormula = false;
           sub = false;
           continue;
@@ -3257,11 +3355,11 @@ function layout(text, fonts, st, rng, opt) {
         sup = false;
         continue;
       }
-      // 公式里的中文（如 E(池) 的“池”）不能当未知字符跳过
-      if (ch.codePointAt(0) >= 0x2e80) { glyph(ch, 1, 0); prevFormula = false; sup = false; continue; }
+      // 公式里的中文（如 E(池) 的“池”）不能当未知字符跳过；后面留一点空隙，别和 ) 粘在一起
+      if (ch.codePointAt(0) >= 0x2e80) { glyph(ch, 1, 0); cx += size * 0.06; prevFormula = false; sup = false; continue; }
       if (/[0-9]/.test(ch)) {
         if (sub) {
-          glyph(ch, 0.62, size * CHEM_SUB);
+          glyph(ch, 0.66, size * CHEM_SUB);
           prevFormula = false;
           sub = false;
           continue;
@@ -3276,7 +3374,7 @@ function layout(text, fonts, st, rng, opt) {
             || (chars[j + 1] === '.' && /[0-9]/.test(chars[j + 2] || ''));
           continue;
         }
-        if (prevFormula) glyph(ch, 0.62, size * CHEM_SUB);
+        if (prevFormula) glyph(ch, 0.66, size * CHEM_SUB);
         else glyph(ch, 1, 0);
         continue;
       }
@@ -3331,6 +3429,8 @@ function layout(text, fonts, st, rng, opt) {
         continue;
       }
       if (ch === '(' || ch === '[') {
+        // √ 后最外层括号只用于分组，不画出来：顶横已罩住整段，括号会和横线打架
+        if (sqrtPend && j === sqrtPend.outerOpen) { prevFormula = false; sup = false; continue; }
         // 小写字母后紧跟左括号时留一点空隙：c(H⁺) 的 c 和 ( 贴在一起会被读成 d(H⁺)
         if (/[a-z]/.test(chars[j - 1] || '')) cx += size * 0.055;
         glyph(ch, 1, 0);
@@ -3338,7 +3438,43 @@ function layout(text, fonts, st, rng, opt) {
         sup = false;
         continue;
       }
-      if (ch === ')' || ch === ']') { glyph(ch, 1, 0); prevFormula = true; sup = false; continue; }
+      if (ch === ')' || ch === ']') {
+        if (sqrtPend && j === sqrtPend.outerClose) { prevFormula = true; sup = false; continue; }
+        glyph(ch, 1, 0); prevFormula = true; sup = false; continue;
+      }
+      // 度数符号：手绘右上角小圆圈（K° 的标准态符号）
+      if (ch === '°') {
+        if (draw) {
+          const rr = Math.max(0.10, size * 0.072);
+          const ccx = cx + size * 0.16;
+          const ccy = baseY - size * 0.55;
+          const circ = [];
+          for (let k = 0; k <= 16; k++) {
+            const a = (k / 16) * Math.PI * 2;
+            circ.push([ccx + Math.cos(a) * rr, ccy + Math.sin(a) * rr]);
+          }
+          put(circ);
+        }
+        cx += size * 0.42;
+        prevFormula = false;
+        sup = false;
+        continue;
+      }
+      // 百分号 / 千分号：公式里（如 3.06%）不能丢，用字形写出来
+      if (ch === '%' || ch === '‰') {
+        glyph(ch, 0.82, 0);
+        cx += size * 0.05;
+        prevFormula = false;
+        sup = false;
+        continue;
+      }
+      if (ch === ',' || ch === ';') {
+        glyph(ch, 0.9, 0);
+        cx += size * 0.10;
+        prevFormula = false;
+        sup = false;
+        continue;
+      }
       cx += size * 0.24;
     }
 
@@ -3454,7 +3590,8 @@ function layout(text, fonts, st, rng, opt) {
     if (formulaIdx < formulaSpans.length && i === formulaSpans[formulaIdx].start) {
       const sp = formulaSpans[formulaIdx];
       const w = renderFormula(sp, false);
-      if (!unitMap.noBreak[sp.start] && !sqrtPend && opt.width > 0 && line.x > st.size * 0.6 && line.x + w > line.right) advanceLine();
+      // 整行公式已经由版式层居中/折行，不能再被自动折行推到下一行
+      if (!sp.wholeLine && !unitMap.noBreak[sp.start] && !sqrtPend && opt.width > 0 && line.x > st.size * 0.6 && line.x + w > line.right) advanceLine();
       renderFormula(sp, true);
       i = sp.end - 1;
       formulaIdx++;
@@ -3730,29 +3867,30 @@ function layout(text, fonts, st, rng, opt) {
             // 否则 Z、A、B、C、e 这些字母上会凭空多出实心点
             if (!DOT_CHARS.test(ch)) continue;
             const mx = (dminX + dmaxX) / 2;
-            const my = isDecPoint
-              // 小数点与数字共用基线和行内慢波，避免点在相邻数字之间忽高忽低
-              ? line.y + st.size * 0.5 + line.wave(line.x * 0.3) + line.gw.y(line.x) + lsag
-                - st.size * ((st.latinLiftBase || 0) + (st.digitLift || 0) + 0.02)
-              : (dminY + dmaxY) / 2;
-            // 小数点单独用小半径，i/j 等字母自带的点保持原大小
+            // 小数点单独定半径（0.09 em，底部贴基线，绝对下限 0.25mm）：表格缩到 3mm 左右仍要看得见，
+            // 否则 0.90 读成 090、0.02065 读成 002065；i/j 等字母自带的点保持原大小
             let rr = isDecPoint
-              ? Math.max(Math.max(0, st.dotRadiusGuard || 0), st.size * 0.05)
+              ? Math.max(0.25, Math.max(0, st.dotRadiusGuard || 0), st.size * 0.09)
               : Math.max(Math.max(0.18, st.dotRadiusGuard || 0), st.size * 0.045);
+            // 小数点与数字共用基线和行内慢波，避免点在相邻数字之间忽高忽低
+            const baseYText = line.y + st.size * 0.5 + line.wave(line.x * 0.3) + line.gw.y(line.x) + lsag
+              - st.size * ((st.latinLiftBase || 0) + (st.digitLift || 0));
+            const my = isDecPoint ? baseYText - rr * 0.96 : (dminY + dmaxY) / 2;
             // 小数点收敛大小与方向扰动，其它圆点也保留笔尖可写出的最小半径
             const decGuard = isDecPoint ? 1 - clamp(st.decimalPointGuard || 0, 0, 1) : 1;
             rr *= 1 + rng.gauss() * (st.dotSizeJitter || 0) * decGuard;
             const tilt = (rng.next() * 2 - 1) * ((st.dotTilt || 0) * Math.PI * decGuard) / 180;
             const tcos = Math.cos(tilt);
             const tsin = Math.sin(tilt);
-            // 螺旋填实，画空心圈会在预览和纸上都变成一个圆环
+            // 螺旋填实，画空心圈会在预览和纸上都变成一个圆环；
+            // 小数点写成正圆，扁椭圆缩到表格小字号时会细成一条线
             const dot = [];
             for (let k = 0; k <= 56; k++) {
               const t = k / 56;
               const a = t * Math.PI * 2 * 5.5;
               const rad = rr * (1 - t * 0.94);
-              const ex = Math.cos(a) * rad * 1.25;
-              const ey = Math.sin(a) * rad * 0.8;
+              const ex = Math.cos(a) * rad * (isDecPoint ? 1.0 : 1.25);
+              const ey = Math.sin(a) * rad * (isDecPoint ? 1.0 : 0.8);
               dot.push([mx + ex * tcos - ey * tsin, my + ex * tsin + ey * tcos]);
             }
             strokes.push({
@@ -3842,6 +3980,8 @@ function layout(text, fonts, st, rng, opt) {
         line.x = wordInternal
           ? Math.max(nextX, line.x + advW + st.size * minGap, inkMaxX > -Infinity ? inkMaxX + inkGap : 0)
           : nextX;
+        // 英文逗号/分号后紧跟字母数字时补一点空隙：c(H+),c(Ac-) 不会粘成一串
+        if (ch === ',' || ch === ';') line.x += st.size * 0.12;
         continue;
       }
     }
@@ -3870,8 +4010,13 @@ function layout(text, fonts, st, rng, opt) {
         || (restChars === 2 && line.x + est <= line.right + st.size * ((st.widowPull || 0) + (st.shortLastLinePull || 0)))
         // 行末只剩一个句末标点（“为什么？”的 ？）：宁可略悬挂出右边界，也不让标点单独落到下一行行首
         || (noHead.includes(ch) && restChars <= 2 && line.x + est <= line.right + st.size * 2);
-      // 允许标点悬挂，但悬挂的幅度受 hangTight 控制，不会整字吊在行外
-      if (!widowOk && !(noHead.includes(ch) && line.x + st.size * (1 - (st.hangTight || 0)) < line.right * 1.02)) advanceLine();
+      // 行首禁则：标点放不下时悬挂在本行末尾（略缩小），不让它落到下一行行首；
+      // 否则会出现「，酚酞溶液。」这种以逗号开头的短孤行
+      if (noHead.includes(ch)) {
+        if (line.x > line.right + st.size * 0.9 && !widowOk) advanceLine();
+      } else if (!widowOk) {
+        advanceLine();
+      }
     }
 
     // Δ / △（加热、焓变）：字库都没有这两个字符，手绘一个略歪的三角形
@@ -4110,7 +4255,7 @@ function layout(text, fonts, st, rng, opt) {
       let barEnd = 0, barY = 0;
       if (ch === '√') {
         barEnd = sym.w + 0.04;
-        barY = chars[i + 1] === '(' || chars[i + 1] === '[' ? 0.78 : 0.56;
+        barY = chars[i + 1] === '(' || chars[i + 1] === '[' ? 0.84 : 0.60;
       }
       // 手绘符号也逐次轻微变化（同公式路径）：∑、× 等每次出现的倾斜和大小略有不同，各笔画共用同一个随机量。
       // √ 的顶横要保持水平盖住被开方数，不参与随机旋转
