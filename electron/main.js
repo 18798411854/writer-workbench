@@ -7,7 +7,7 @@
   - 关闭窗口即退出，串口随之释放
 */
 
-const { app, BrowserWindow, Menu, dialog, shell, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, dialog, shell, ipcMain, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
@@ -129,11 +129,16 @@ ipcMain.on('wb:install', (e, file) => {
 });
 
 function createWindow() {
+  // 小屏笔记本（如 1024×768 / 1280×720）上窗口不能超出可用工作区，
+  // 否则底栏会被任务栏挡住、右侧面板会跑到屏幕外
+  const wa = screen.getPrimaryDisplay().workAreaSize;
+  const width = Math.min(1440, Math.max(960, wa.width - 24));
+  const height = Math.min(900, Math.max(600, wa.height - 24));
   win = new BrowserWindow({
-    width: 1440,
-    height: 900,
-    minWidth: 1180,
-    minHeight: 720,
+    width,
+    height,
+    minWidth: Math.min(960, wa.width),
+    minHeight: Math.min(600, wa.height),
     backgroundColor: '#0c0e12',
     title: '写字机工作台',
     autoHideMenuBar: true,

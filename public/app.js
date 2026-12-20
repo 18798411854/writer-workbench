@@ -3837,6 +3837,7 @@ async function checkAppUpdate(force) {
     state.updateInfo = r;
     $('updateTitle').textContent = `发现新版本 ${r.latest}`;
     $('updateNotes').textContent = r.notes || `当前 ${r.current}，可更新到 ${r.latest}`;
+    $('updateNotes').title = $('updateNotes').textContent;
     // 上一次更新可能中断在“更新中”，这里复位，保证按钮始终可点
     $('btnUpdateNow').disabled = false;
     $('btnUpdateNow').textContent = '立即更新';
